@@ -130,9 +130,14 @@ async function syncFamily(sb, uid, displayName, family) {
       }
 
       for (const a of list.filter((x) => haveSet.has(x.id))) {
-        await sb.from('financial_accounts')
-          .update({ balance: a.balance ?? null, balance_updated_at: new Date().toISOString() })
-          .eq('family_id', family).eq('external_id', a.id);
+        // Atualiza saldo e, nos cartões, também limite e dias de fechamento/vencimento (só quando o banco informa).
+        const upd = { balance: a.balance ?? null, balance_updated_at: new Date().toISOString() };
+        if (a.type === 'CREDIT') {
+          if (a.creditData?.creditLimit != null) upd.credit_limit = a.creditData.creditLimit;
+          if (dayOf(a.creditData?.balanceCloseDate)) upd.closing_day = dayOf(a.creditData.balanceCloseDate);
+          if (dayOf(a.creditData?.balanceDueDate)) upd.due_day = dayOf(a.creditData.balanceDueDate);
+        }
+        await sb.from('financial_accounts').update(upd).eq('family_id', family).eq('external_id', a.id);
       }
 
       const { data: mine, error: me } = await sb
