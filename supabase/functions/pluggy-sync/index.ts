@@ -293,6 +293,28 @@ async function syncFamily(sb, uid, displayName, family) {
         details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): investimentos indisponíveis (${String(e?.message || e).slice(0, 120)})`);
       }
 
+      // Faturas reais do cartão (valor e vencimento informados pelo banco), quando a Pluggy fornece.
+      for (const a of list.filter((x) => x.type === 'CREDIT')) {
+        try {
+          const accId = idOf.get(a.id);
+          if (!accId) continue;
+          const res = await pluggyGet(`/bills?accountId=${encodeURIComponent(a.id)}&pageSize=12`, key);
+          const rows = (res.results ?? []).filter((b) => b.dueDate && b.totalAmount != null).map((b) => ({
+            family_id: family, account_id: accId, external_id: String(b.id),
+            due_date: String(b.dueDate).slice(0, 10), closing_date: b.billClosingDate ? String(b.billClosingDate).slice(0, 10) : null, total_amount: Number(b.totalAmount),
+            minimum_amount: b.minimumPaymentAmount != null ? Number(b.minimumPaymentAmount) : null,
+            raw: { keys: Object.keys(b), finance: b.financeCharges?.length ?? 0 }, updated_at: new Date().toISOString(),
+          }));
+          if (rows.length) {
+            const { error } = await sb.from('card_bills').upsert(rows, { onConflict: 'family_id,external_id' });
+            if (error) throw error;
+          }
+          details.push(`Faturas ${String(a.number ?? '').slice(-4)}: ${rows.length}${rows[0] ? ' (última vence ' + rows[0].due_date + ', fecha ' + (rows[0].closing_date ?? '?') + ')' : ''}`);
+        } catch (e) {
+          details.push(`Faturas ${String(a.number ?? '').slice(-4)} indisponíveis (${String(e?.message || e).slice(0, 100)})`);
+        }
+      }
+
       // Nome do banco (só se ainda não houver) e data da sincronização.
       let institution = c.institution;
       if (!institution) {
