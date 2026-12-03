@@ -32,13 +32,14 @@
         <button class="nav-item" data-page="budgets">◷ <span>Orçamentos</span></button>
         <button class="nav-item" data-page="insights">◈ <span>Vilões financeiros</span></button>
         <button class="nav-item" data-page="months">▥ <span>Meses</span></button>
+        <button class="nav-item" data-page="plan">◎ <span>Planejamento</span></button>
         <button class="nav-item" data-page="investments">◆ <span>Carteira</span></button>
         <button class="nav-item" data-page="family">♧ <span>Família</span></button>
       </nav>
       <div class="sidebar-bottom"><span id="sideUser" class="tiny"></span><button id="logoutBtn" class="text-button">Sair da conta ↗</button></div>
     </aside>
     <main class="main">
-      <header class="topbar"><div><p class="eyebrow">SEU PAINEL FINANCEIRO</p><h2 id="pageTitle">Visão geral</h2></div><div class="top-actions"><span class="month-pill" id="monthLabel"></span><button class="secondary compact hidden" id="installApp" type="button">Instalar app</button><button class="primary compact" id="quickAdd">＋ Lançar</button></div></header>
+      <header class="topbar"><div><p class="eyebrow">SEU PAINEL FINANCEIRO</p><h2 id="pageTitle">Visão geral</h2></div><div class="top-actions"><span class="month-pill" id="monthLabel"></span><button class="secondary compact hidden" id="installApp" type="button">Instalar app</button><button class="secondary compact" id="hideBtn" type="button" title="Esconder valores">👁</button><button class="primary compact" id="quickAdd">＋ Lançar</button></div></header>
       <section id="dashboardPage" class="page">
         <div class="welcome-row"><div><h3>Olá! Vamos cuidar do dinheiro da família.</h3><p class="muted">Acompanhe os resultados e identifique oportunidades de economia.</p></div><div class="goal-chip"><span>Meta de economia</span><strong>20%</strong><small id="goalGap" style="display:block;max-width:190px"></small></div></div>
         <div id="wealthPanel"></div><div id="extrasBox"></div>
@@ -65,9 +66,11 @@
 
       <section id="monthsPage" class="page hidden"><div class="section-head"><div><h3>Meses e comparativo</h3><p class="muted">Veja meses anteriores e compare receitas, despesas e economia.</p></div></div><div id="monthsContent"></div></section>
 
+      <section id="planPage" class="page hidden"><div class="section-head"><div><h3>Planejamento</h3><p class="muted">Parcelas a pagar, reserva de emergência, metas e orçamento sugerido.</p></div></div><div id="planContent"></div></section>
+
       <section id="investmentsPage" class="page hidden"><div class="section-head"><div><h3>Investimentos</h3><p class="muted">Carteira e saldos das contas conectadas.</p></div></div><div id="investmentsContent"></div></section>
 
-      <section id="familyPage" class="page hidden"><div class="section-head"><div><h3>Família e acessos</h3><p class="muted">Gerencie os integrantes e seus perfis.</p></div></div><div class="panel"><h3>Seu núcleo familiar</h3><div id="familyInfo" class="family-list"></div><hr><h3>Convidar integrante</h3><p class="muted">Crie o acesso do familiar pelo botão “Criar acesso” na tela inicial. Para associar um novo acesso à família, o administrador deverá enviar um convite (recurso da próxima etapa).</p></div><div class="panel"><h3>Pessoas para reconhecer transferências</h3><p class="muted">Quando o nome aparecer num Pix ou transferência, o app sugere “transferência entre contas da família” (não conta como despesa). Os integrantes já entram automaticamente.</p><div id="aliasList"></div><form id="aliasForm" class="button-row"><input id="aliasName" required maxlength="80" placeholder="Ex.: Graziela"><button class="secondary" type="submit">Adicionar nome</button></form></div><p class="tiny muted" id="appVersion"></p><button class="secondary" type="button" id="clearCache">Limpar cache e atualizar</button></section>
+      <section id="familyPage" class="page hidden"><div class="section-head"><div><h3>Família e acessos</h3><p class="muted">Gerencie os integrantes e seus perfis.</p></div></div><div class="panel"><h3>Seu núcleo familiar</h3><div id="familyInfo" class="family-list"></div><hr><h3>Convidar integrante</h3><p class="muted">Crie o acesso do familiar pelo botão “Criar acesso” na tela inicial. Para associar um novo acesso à família, o administrador deverá enviar um convite (recurso da próxima etapa).</p></div><div class="panel"><h3>Pessoas para reconhecer transferências</h3><p class="muted">Quando o nome aparecer num Pix ou transferência, o app sugere “transferência entre contas da família” (não conta como despesa). Os integrantes já entram automaticamente.</p><div id="aliasList"></div><form id="aliasForm" class="button-row"><input id="aliasName" required maxlength="80" placeholder="Ex.: Graziela"><button class="secondary" type="submit">Adicionar nome</button></form></div><div class="panel"><h3>Privacidade neste aparelho</h3><p class="muted">O botão 👁 no topo esconde os valores na tela. Aqui você define uma senha numérica para abrir o app.</p><p class="tiny muted" id="pinInfo"></p><div class="button-row"><button class="secondary" id="pinSet" type="button">Definir ou trocar senha</button><button class="secondary" id="pinOff" type="button">Remover senha</button></div><p class="tiny muted">A senha vale só neste aparelho e protege quem pegar o celular desbloqueado. Para sair da conta em outro aparelho, use “Sair da conta”.</p></div><p class="tiny muted" id="appVersion"></p><button class="secondary" type="button" id="clearCache">Limpar cache e atualizar</button></section>
     </main>
   </div>
 
