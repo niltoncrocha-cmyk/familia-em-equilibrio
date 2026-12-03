@@ -148,7 +148,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='42';
+const APP_VERSION='43';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -342,7 +342,7 @@ function renderRecatBar(){const box=$('recatBar');if(!box)return;const btn=$('re
   if(keep&&[...$('bulkRecat').options].some(o=>o.value===keep))$('bulkRecat').value=keep}
 async function saveRecat(sel){const{error}=await client.from('transactions').update({category_id:sel.value||null}).eq('id',sel.dataset.tx);if(error)return toast('Não foi possível salvar: '+error.message);
   const t=transactions.find(x=>x.id===sel.dataset.tx);if(t){t.category_id=sel.value||null;t.categories=sel.value?{name:categories.find(c=>c.id===sel.value)?.name,kind:t.type}:null}
-  const h=history.find(x=>x.id===sel.dataset.tx);if(h)h.category_id=sel.value||null;toast('Categoria atualizada.')}
+  const h=history.find(x=>x.id===sel.dataset.tx);if(h)h.category_id=sel.value||null;toast('Categoria atualizada.');offerSimilar(t,sel.value)}
 document.addEventListener('change',e=>{const s=e.target;if(s.matches?.('.rc-cat')&&s.value!=='__new__')saveRecat(s);if(s.matches?.('.rc-name'))renameTx([s.dataset.tx],s.value);if(s.matches?.('.rc-extra'))markExtra([s.dataset.tx],s.checked)});
 async function renameTx(ids,name){name=String(name||'').trim();if(name.length<2)return toast('Digite um nome com pelo menos 2 letras.');
   for(const id of ids){const t=transactions.find(x=>x.id===id);if(!t||t.description===name)continue;
@@ -549,7 +549,7 @@ function alertsList(){const L=[],ob=openBills();
     if(p>=100)L.push({lvl:'bad',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> estourou: ${money(used)} de ${money(lim2)} (${Math.round(p)}%).`});
     else if(p>=80)L.push({lvl:'warn',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> em ${Math.round(p)}%: ${money(used)} de ${money(lim2)}.`})}
   return L}
-function renderAlerts(){const box=$('alertsBox');if(!box)return;const L=alertsList();
+function renderAlerts(){const box=$('alertsBox');if(!box)return;const L=alertsList().concat(anomalies());
   box.innerHTML=L.length?`<div class="panel" style="margin:10px 0;padding:10px 14px"><strong>Atenção</strong>${L.map(a=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid ${a.lvl==='bad'?'#b3402a':'#c5a45b'}">${a.t}</p>`).join('')}</div>`:''}
 
 function fixedHtml(){const R=detectRecurring();if(!R.length)return '';const mm=localToday().slice(0,7),exp=R.filter(r=>r.type==='expense'),inc=R.filter(r=>r.type==='income');
@@ -582,7 +582,7 @@ function summaryHtml(){const ag=monthAgg(),now=localToday(),d=new Date(now.slice
     <h4 style="margin:10px 0 4px">Maiores categorias</h4>${cats.map(([n,v])=>`<div class="tx-row"><div><strong>${esc(n)}</strong></div><strong>${money(v)}</strong></div>`).join('')}
     <h4 style="margin:10px 0 4px">Maiores gastos</h4>${top.map(t=>`<div class="tx-row"><div><strong>${esc(t.description)}</strong><small>${formatDate(t.occurred_on)}</small></div><strong>${money(t.amount)}</strong></div>`).join('')}</details>`}
 
-function renderExtras(){try{renderAlerts();const b=$('extrasBox');if(b)b.innerHTML=summaryHtml()+cashHtml()+fixedHtml()}catch(e){console.warn('extras',e)}}
+function renderExtras(){try{renderAlerts();const b=$('extrasBox');if(b)b.innerHTML=summaryHtml()+cashHtml()+fixedHtml();renderNew()}catch(e){console.warn('extras',e)}}
 
 // Exporta todos os lançamentos (planilha que abre no Excel/Google Planilhas).
 document.addEventListener('click',e=>{if(!e.target.closest('#exportCsv'))return;
@@ -607,7 +607,7 @@ function debts(){const lim=addDays(localToday(),-75),g={};
   return{items,cont}}
 function debtsHtml(){const{items,cont}=debts(),rem=items.reduce((s,x)=>s+x.amt*x.left,0),mo=items.reduce((s,x)=>s+x.amt,0)+cont.reduce((s,x)=>s+x.amt,0);
   if(!items.length&&!cont.length)return `<article class="panel"><h3>Parcelamentos e dívidas</h3><p class="muted">Nenhuma compra parcelada em andamento encontrada nos últimos 75 dias.</p></article>`;
-  const months=[1,2,3,4,5,6].map(i=>{const d=new Date(localToday().slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+i);const v=items.filter(x=>x.left>=i).reduce((s,x)=>s+x.amt,0)+cont.reduce((s,x)=>s+x.amt,0);return{k:d.toISOString().slice(0,10),v}}),mx=Math.max(1,...months.map(m=>m.v));
+  const months=[1,2,3,4,5,6,7,8,9,10,11,12].map(i=>{const d=new Date(localToday().slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+i);const v=items.filter(x=>x.left>=i).reduce((s,x)=>s+x.amt,0)+cont.reduce((s,x)=>s+x.amt,0);return{k:d.toISOString().slice(0,10),v}}),mx=Math.max(1,...months.map(m=>m.v));
   return `<article class="panel"><h3>Parcelamentos e dívidas</h3><p class="muted">Comprometido por mês: <b>${money(mo)}</b> · ainda falta pagar em parcelas: <b>${money(rem)}</b></p>
     ${items.map(x=>`<div class="tx-row"><div><strong>${esc(x.name)}</strong><small>parcela ${x.n}/${x.t} · faltam ${x.left} · termina em ${MES(x.end)} · ${esc(x.card)}</small></div><strong>${money(x.amt)}<small class="muted"> /mês</small></strong></div>`).join('')}
     ${cont.map(x=>`<div class="tx-row"><div><strong>${esc(x.name)}</strong><small>compromisso contínuo · dia ${x.day}</small></div><strong>${money(x.amt)}<small class="muted"> /mês</small></strong></div>`).join('')}
@@ -712,3 +712,54 @@ document.addEventListener('click',async e=>{
       reg.showNotification('Família em Equilíbrio',{body:'Pronto! Você vai receber avisos de fatura e o resumo do mês.',icon:'./assets/icon-192.png'})}catch(err){toast('Não foi possível ligar os avisos: '+(err.message||err))}}
   if(e.target.closest('#pushOff')){try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){await client.from('push_subscriptions').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}toast('Avisos desligados neste aparelho.');pushState()}catch(err){toast('Não foi possível desligar: '+(err.message||err))}}
 });
+
+// ===== v43: regras de categoria, comparativo, visão por pessoa, conferência de faturas, gasto fora do padrão =====
+const kindOk=t=>['normal','donation'].includes(t.movement_kind||'normal');
+function pmonth(m){const d=new Date(m+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,7)}
+const simKey=d=>words(d).slice(0,2).join(' ');
+// 1) Ao corrigir uma categoria, oferece aplicar aos lançamentos parecidos (o app já aprende o padrão para os próximos).
+async function offerSimilar(t,catId){
+  try{if(!t||!catId||!kindOk(t))return;const key=simKey(t.description);if(key.length<5)return;
+    const ids=transactions.filter(x=>x.id!==t.id&&x.type===t.type&&kindOk(x)&&x.category_id!==catId&&simKey(x.description)===key).map(x=>x.id);if(!ids.length)return;
+    const name=categories.find(c=>c.id===catId)?.name||'esta categoria';
+    if(!confirm(`Existem ${ids.length} outro(s) lançamento(s) parecidos com “${key}”. Mudar todos para “${name}”? Os próximos também serão sugeridos assim.`))return;
+    for(let i=0;i<ids.length;i+=100){const r=await client.from('transactions').update({category_id:catId}).in('id',ids.slice(i,i+100));if(r.error)throw r.error}
+    toast(ids.length+' lançamento(s) atualizados.');await loadAll()}catch(err){toast('Não foi possível aplicar aos parecidos: '+(err.message||err))}}
+// Aprovar de uma vez os itens com sugestão confiável
+function sugEligible(){return reviews.filter(r=>{if(r.bank_status==='pending'||dupOf(r))return false;if(isCardAcc(r.account_id)&&!r.suggested_type)return false;
+  const type=r.suggested_type||'expense',ak=r.suggested_movement||autoKind(r),sug=suggestFor(r);if(ak)return true;if(!sug||sug.count<2)return false;
+  if(sug.kind&&sug.kind!=='normal')return true;return !!(sug.cat&&categories.some(c=>c.id===sug.cat&&c.kind===(type==='income'?'income':'expense')))}).map(r=>{const type=r.suggested_type||'expense',ak=r.suggested_movement||autoKind(r),sug=suggestFor(r),kind=ak||(sug&&sug.kind)||'normal';
+  return{r,type,kind,cat:kind==='normal'&&sug?sug.cat:null}})}
+function renderSugBar(){let el=$('sugBar');if(!el){const l=$('reviewList');if(!l)return;l.insertAdjacentHTML('beforebegin','<div id="sugBar"></div>');el=$('sugBar')}
+  const n=sugEligible().length;el.innerHTML=n?`<div class="notice" style="margin:8px 0"><b>${n}</b> lançamento(s) têm sugestão confiável (padrão repetido no histórico). <button class="primary compact" type="button" id="approveSug">Aprovar os ${n}</button></div>`:''}
+// 2) Comparativo por categoria e 3) visão por pessoa
+function cutoffFor(m){const t=localToday();return m===t.slice(0,7)?Number(t.slice(8,10)):99}
+function sumsBy(m,cut,keyf,type='expense'){const o={};for(const t of transactions){if(t.type!==type||!kindOk(t)||String(t.occurred_on).slice(0,7)!==m||Number(String(t.occurred_on).slice(8,10))>cut)continue;const k=keyf(t);o[k]=(o[k]||0)+Number(t.amount)}return o}
+function compareHtml(){const m=vmonth(),p=pmonth(m),cut=cutoffFor(m),a=sumsBy(m,cut,t=>t.categories?.name||'Sem categoria'),b=sumsBy(p,cut,t=>t.categories?.name||'Sem categoria');
+  const keys=[...new Set([...Object.keys(a),...Object.keys(b)])].sort((x,y)=>Math.max(a[y]||0,b[y]||0)-Math.max(a[x]||0,b[x]||0)).slice(0,10);if(!keys.length)return '';
+  const ta=Object.values(a).reduce((s,v)=>s+v,0),tb=Object.values(b).reduce((s,v)=>s+v,0),dl=(x,y)=>y>0?Math.round((x-y)/y*100):null;
+  const row=k=>{const x=a[k]||0,y=b[k]||0,d=dl(x,y);return `<div class="tx-row"><div><strong>${esc(k)}</strong><small>antes: ${money(y)}</small></div><div style="text-align:right"><strong>${money(x)}</strong><br><small style="color:${x>y?'#b3402a':'#1d5a43'}">${d===null?(x>0?'novo':'—'):(d>0?'▲ +':d<0?'▼ ':'= ')+d+'%'}</small></div></div>`};
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Comparativo com o mês anterior</strong> <small class="muted">${money(ta)} contra ${money(tb)}${cut<99?' (até o dia '+cut+')':''}</small></summary>${keys.map(row).join('')}</details>`}
+function peopleHtml(){const m=vmonth(),e=sumsBy(m,99,t=>t.member_user_id||'?'),i=sumsBy(m,99,t=>t.member_user_id||'?','income'),ids=[...new Set([...Object.keys(e),...Object.keys(i)])];if(ids.length<2)return '';
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Gastos por pessoa</strong> <small class="muted">quem lançou ou é o responsável</small></summary>${ids.map(id=>{const cats=sumsBy(m,99,t=>t.member_user_id===id?(t.categories?.name||'Sem categoria'):null);delete cats[null];const top=Object.entries(cats).sort((x,y)=>y[1]-x[1]).slice(0,3).map(([k,v])=>esc(k)+' '+money(v)).join(' · ');
+    return `<div class="tx-row"><div><strong>${esc(id==='?'?'Sem responsável':memberName(id))}</strong><small>${top||'—'}</small></div><div style="text-align:right"><strong class="negative">${money(e[id]||0)}</strong><br><small class="positive">+ ${money(i[id]||0)}</small></div></div>`}).join('')}</details>`}
+// 4) Conferência: total da fatura do banco x lançamentos da janela [fechamento anterior, fechamento)
+function billsCheckHtml(){const out=[];const byAcc={};for(const b of cardBills){if(!b.closing_date)continue;(byAcc[b.account_id]=byAcc[b.account_id]||[]).push(b)}
+  for(const [id,l] of Object.entries(byAcc)){l.sort((x,y)=>String(x.closing_date).localeCompare(String(y.closing_date)));for(let i=1;i<l.length;i++){const c0=String(l[i-1].closing_date).slice(0,10),c1=String(l[i].closing_date).slice(0,10);if(c1>=localToday())continue;
+    let s=0;for(const t of transactions){if(t.account_id!==id||t.movement_kind==='card_bill')continue;const d=String(t.occurred_on);if(d<c0||d>=c1)continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount)}
+    const bank=Number(l[i].total_amount),diff=bank-s;if(Math.abs(diff)>=0.5)out.push({acc:accName(id),due:String(l[i].due_date).slice(0,10),bank,app:s,diff})}}
+  if(!out.length)return '';out.sort((a,b)=>b.due.localeCompare(a.due));
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Conferência das faturas</strong> <small class="muted">${out.length} diferença(s) entre o banco e os lançamentos</small></summary>${out.slice(0,6).map(o=>`<div class="tx-row"><div><strong>${esc(o.acc)}</strong><small>vencimento ${formatDate(o.due)} · banco ${money(o.bank)} · app ${money(o.app)}</small></div><strong class="${o.diff>0?'negative':'positive'}">${o.diff>0?'faltam ':'sobram '}${money(Math.abs(o.diff))}</strong></div>`).join('')}<p class="tiny muted">Diferenças pequenas costumam ser IOF, juros ou estornos lançados em outra data.</p></details>`}
+// 5) Gasto fora do padrão (últimos 10 dias)
+function anomalies(){const L=[],since=addDays(localToday(),-10),by={};
+  for(const t of history){if(t.type!=='expense'||!kindOk(t))continue;const k=simKey(t.description);if(k.length<5)continue;(by[k]=by[k]||[]).push(t)}
+  for(const [k,l] of Object.entries(by)){const rec=l.filter(t=>String(t.occurred_on)>=since);if(!rec.length)continue;const old=l.filter(t=>String(t.occurred_on)<since).map(t=>Number(t.amount)).sort((a,b)=>a-b);if(old.length<3)continue;
+    const med=old[Math.floor(old.length/2)];for(const t of rec){const a=Number(t.amount);if(a>=50&&a>med*2.5)L.push({lvl:'warn',t:`"${esc(t.description)}" de <b>${money(a)}</b> em ${formatDate(t.occurred_on)} está bem acima do normal (costuma ser ${money(med)}).`})}}
+  return L.slice(0,4)}
+function renderNew(){try{let el=$('newBox');if(!el){const x=$('extrasBox');if(!x)return;x.insertAdjacentHTML('afterend','<div id="newBox"></div>');el=$('newBox')}el.innerHTML=compareHtml()+peopleHtml()+billsCheckHtml();renderSugBar()}catch(e){console.warn('new',e)}}
+document.addEventListener('click',async e=>{const b=e.target.closest('#approveSug');if(!b)return;b.disabled=true;
+  try{const L=sugEligible();if(!L.length)return;if(!confirm(`Aprovar ${L.length} lançamento(s) com a categoria sugerida? Você ainda pode corrigir depois em Lançamentos.`)){b.disabled=false;return}
+    const rows=L.map(({r,type,kind,cat})=>{const c=categories.find(x=>x.id===cat);return{family_id:family,type,amount:Number(r.amount),description:r.description,category_id:cat||null,occurred_on:r.transaction_date,member_user_id:session.user.id,account_id:r.account_id,cost_behavior:c?.cost_behavior||(type==='income'?'income':'variable'),source:'bank_import',movement_kind:kind,payment_method:r.payment_method||null,counterparty:r.counterparty||null,external_transaction_id:r.external_transaction_id,created_by:session.user.id}});
+    const ins=await client.from('transactions').insert(rows);if(ins.error)throw ins.error;
+    for(const {r,type,kind,cat} of L){const u=await client.from('bank_import_review').update({review_status:'approved',final_type:type,final_movement:kind,final_category_id:cat||null,reviewed_by:session.user.id,reviewed_at:new Date().toISOString()}).eq('id',r.id);if(u.error)throw u.error}
+    toast(L.length+' lançamento(s) aprovados.');await loadAll()}catch(err){toast('Não foi possível aprovar: '+(err.message||err));b.disabled=false}});

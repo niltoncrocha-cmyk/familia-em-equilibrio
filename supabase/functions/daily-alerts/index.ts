@@ -34,6 +34,28 @@ Deno.serve(async (req) => {
       const due = bills.filter((b) => !(pays ?? []).some((p) => p.account_id === b.account_id && Math.abs(Number(p.amount) - Number(b.total_amount)) < 0.01));
       if (due.length) msgs.push({ title: 'Fatura perto do vencimento', body: due.map((b) => `${nm.get(b.account_id) ?? 'Cartão'} vence ${br(b.due_date)}: ${money(b.total_amount)}`).join('\n'), tag: 'faturas' });
     }
+    // Orçamento: avisa uma vez ao passar de 80% e uma vez ao passar de 100% no mês.
+    const mStart = today.slice(0, 7) + '-01';
+    const { data: bds } = await admin.from('budgets').select('id,category_id,amount,member_user_id,categories!budgets_category_id_fkey(name)').eq('family_id', family).eq('month', mStart);
+    if (bds?.length) {
+      const { data: tx } = await admin.from('transactions').select('category_id,member_user_id,amount').eq('family_id', family).eq('type', 'expense').in('movement_kind', ['normal', 'donation']).gte('occurred_on', mStart).lte('occurred_on', today);
+      const { data: done } = await admin.from('budget_notices').select('budget_id,level').eq('month', mStart).in('budget_id', bds.map((b) => b.id));
+      const seen = new Set((done ?? []).map((d) => d.budget_id + ':' + d.level));
+      const lines = [];
+      for (const b of bds) {
+        const lim = Number(b.amount); if (!(lim > 0)) continue;
+        const used = (tx ?? []).filter((t) => t.category_id === b.category_id && (!b.member_user_id || t.member_user_id === b.member_user_id)).reduce((a, t) => a + Number(t.amount), 0);
+        const pct = used / lim * 100, level = pct >= 100 ? 100 : pct >= 80 ? 80 : 0;
+        if (!level) continue;
+        const nm = b.categories?.name ?? 'Categoria';
+        for (const lv of level === 100 ? [80, 100] : [80]) {
+          if (seen.has(b.id + ':' + lv)) continue;
+          await admin.from('budget_notices').insert({ budget_id: b.id, month: mStart, level: lv });
+          if (lv === level) lines.push(level === 100 ? `${nm} estourou: ${money(used)} de ${money(lim)}` : `${nm} em ${Math.round(pct)}%: ${money(used)} de ${money(lim)}`);
+        }
+      }
+      if (lines.length) msgs.push({ title: 'Orçamento do mês', body: lines.join('\n'), tag: 'orcamento' });
+    }
     if (today.slice(8, 10) === '01') msgs.push({ title: 'Resumo do mês anterior pronto', body: 'Abra o app para ver quanto a família gastou e se a meta de 20% foi atingida.', tag: 'resumo' });
     report.push({ family, assinaturas: list.length, avisos: msgs.length });
     for (const m of msgs) for (const s of list) {
