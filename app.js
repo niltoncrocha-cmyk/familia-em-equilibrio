@@ -143,7 +143,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='31';
+const APP_VERSION='32';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -427,11 +427,14 @@ function openCardsHtml(){const cards=accounts.filter(x=>x.account_type==='credit
     const items=[...history.filter(t=>ids.has(t.account_id)&&t.type==='expense'&&['normal','donation'].includes(t.movement_kind||'normal')).map(t=>({d:String(t.occurred_on),desc:t.description,v:Number(t.amount),acc:t.account_id,st:'ok'})),
       ...reviews.filter(r=>ids.has(r.account_id)&&r.suggested_type!=='income'&&r.suggested_movement!=='card_bill'&&autoKind(r)!=='card_bill').map(r=>({d:String(r.transaction_date),desc:r.description,v:Number(r.amount),acc:r.account_id,st:'wait'}))]
       .sort((x,y)=>y.d.localeCompare(x.d));
-    let acc=0;const shown=[];for(const it of items){if(acc>=B-0.005)break;shown.push(it);acc+=it.v}
-    const diff=B-acc,due=g[0].due_day?'vence dia '+g[0].due_day:'',limit=g[0].credit_limit?`limite ${money(g[0].credit_limit)}`:'';
+    // Corte: o que já foi coberto pela última fatura paga não está mais em aberto (a fatura fecha cerca de 10 dias antes do pagamento).
+    const pays=history.filter(t=>ids.has(t.account_id)&&t.movement_kind==='card_bill').map(t=>String(t.occurred_on)).sort(),lastPay=pays.length?pays[pays.length-1]:null;
+    const cut=lastPay?new Date(new Date(lastPay+'T12:00:00').getTime()-10*864e5).toISOString().slice(0,10):new Date(Date.now()-40*864e5).toISOString().slice(0,10);
+    const shown=items.filter(it=>it.d>cut);let acc=shown.reduce((s,it)=>s+it.v,0);
+    const diff=B-acc,cutTxt=formatDate(cut),due=g[0].due_day?'vence dia '+g[0].due_day:'',limit=g[0].credit_limit?`limite ${money(g[0].credit_limit)}`:'';
     return `<article class="panel"><div class="panel-heading"><div><h3>${g.map(c=>esc(c.name.replace(/ ••••.*/,'')+' '+(c.name.match(/••••\s*\d+/)||[''])[0])).join(' + ')}</h3><p class="muted">Em aberto: <b>${money(B)}</b>${due?' · '+due:''}${limit?' · '+limit:''}${g.length>1?' · limite compartilhado, valor contado uma vez':''}</p></div></div>
     ${shown.length?shown.map(it=>`<div class="tx-row"><div><strong>${esc(it.desc)}</strong><small>${formatDate(it.d)}${g.length>1?' · '+esc(nameOf(it.acc).match(/••••\s*\d+/)?.[0]||''):''}${it.st==='wait'?' · aguardando sua classificação':''}</small></div><strong class="negative">${money(it.v)}</strong></div>`).join(''):'<div class="empty-state">O banco ainda não detalhou as compras deste cartão.</div>'}
-    <p class="tiny muted">Compras listadas: ${money(acc)}${diff>0.01?` · Sem detalhe do banco: ${money(diff)} (fatura fechada, parcelas ou compras ainda não enviadas)`:''}</p></article>`});
+    <p class="tiny muted">Compras desde ${cutTxt} (depois da última fatura paga): ${money(acc)}${diff>0.01?` · O banco informa ${money(B)} em aberto; a diferença de ${money(diff)} costuma ser de parcelas futuras (ex.: Vivo 12/21, anuidade 11/12) e de compras que o banco ainda não enviou`:''}</p></article>`});
   return `<h3 style="margin:16px 0 8px">Cartões de crédito em aberto</h3>`+blocks.join('')}
 
 document.addEventListener('click',e=>{const m=e.target.closest('#expenseTotal');if(!m||!m.closest('.metric'))return;monthsSel=month();renderMonths();navigate('months');window.scrollTo({top:0})});
