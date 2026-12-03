@@ -1,0 +1,49 @@
+// Avisos no celular (Web Push): faturas que vencem em até 2 dias e resumo no dia 1º.
+// Agendado por pg_cron (07:00 de Manaus); autorizado pelo segredo guardado em app_secrets (verify_jwt desligado).
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
+
+const VAPID_PUBLIC = 'BKEOcEXSSBRAPlAf54f6c9aty6ZSKgM7FSJNMGF7AfbbYZdRmgBpLT8lBAkZBKvQfwF1LWUcrBda5RSPxY-2f6U';
+const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
+const money = (n) => Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const br = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+
+Deno.serve(async (req) => {
+  const admin = createClient(Deno.env.get('SUPABASE_URL'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));
+  const h = req.headers.get('x-cron-secret');
+  const { data: sec } = await admin.from('app_secrets').select('value').eq('name', 'cron_secret').maybeSingle();
+  if (!h || !sec?.value || sec.value !== h) return json({ error: 'Não autorizado.' }, 401);
+  const { data: vk } = await admin.from('app_secrets').select('value').eq('name', 'vapid_private').maybeSingle();
+  if (!vk?.value) return json({ error: 'Chave de aviso não configurada.' }, 500);
+  webpush.setVapidDetails('mailto:avisos@familia-em-equilibrio.app', VAPID_PUBLIC, vk.value);
+
+  const today = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+  const { data: subs } = await admin.from('push_subscriptions').select('id,family_id,endpoint,p256dh,auth');
+  const byFam = new Map();
+  for (const s of subs ?? []) (byFam.get(s.family_id) ?? byFam.set(s.family_id, []).get(s.family_id)).push(s);
+  let sent = 0, removed = 0, failed = 0;
+  const report = [];
+  for (const [family, list] of byFam) {
+    const msgs = [];
+    const { data: bills } = await admin.from('card_bills').select('account_id,due_date,total_amount').eq('family_id', family).gte('due_date', today).lte('due_date', addDays(today, 2)).gt('total_amount', 0);
+    if (bills?.length) {
+      const { data: pays } = await admin.from('transactions').select('account_id,amount,occurred_on').eq('family_id', family).eq('movement_kind', 'card_bill').gte('occurred_on', addDays(today, -15));
+      const { data: accs } = await admin.from('financial_accounts').select('id,name').eq('family_id', family);
+      const nm = new Map((accs ?? []).map((a) => [a.id, String(a.name).replace(/\s*••••\s*/, ' ••')]));
+      const due = bills.filter((b) => !(pays ?? []).some((p) => p.account_id === b.account_id && Math.abs(Number(p.amount) - Number(b.total_amount)) < 0.01));
+      if (due.length) msgs.push({ title: 'Fatura perto do vencimento', body: due.map((b) => `${nm.get(b.account_id) ?? 'Cartão'} vence ${br(b.due_date)}: ${money(b.total_amount)}`).join('\n'), tag: 'faturas' });
+    }
+    if (today.slice(8, 10) === '01') msgs.push({ title: 'Resumo do mês anterior pronto', body: 'Abra o app para ver quanto a família gastou e se a meta de 20% foi atingida.', tag: 'resumo' });
+    report.push({ family, assinaturas: list.length, avisos: msgs.length });
+    for (const m of msgs) for (const s of list) {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ ...m, url: './' }));
+        sent++;
+      } catch (e) {
+        if (e?.statusCode === 404 || e?.statusCode === 410) { await admin.from('push_subscriptions').delete().eq('id', s.id); removed++; } else failed++;
+      }
+    }
+  }
+  return json({ ok: true, sent, removed, failed, report });
+});

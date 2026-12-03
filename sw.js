@@ -1,4 +1,4 @@
-const CACHE='familia-equilibrio-v41';
+const CACHE='familia-equilibrio-v42';
 const FILES=['./','./index.html','./styles.css','./app.js','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png'];
 
 self.addEventListener('install',e=>{
@@ -27,3 +27,9 @@ self.addEventListener('fetch',e=>{
       .catch(()=>caches.match(e.request).then(m=>m||caches.match('./index.html')))
   );
 });
+
+// Avisos (Web Push) enviados pelo servidor.
+self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(_){d={body:e.data?e.data.text():''}}
+  e.waitUntil(self.registration.showNotification(d.title||'Família em Equilíbrio',{body:d.body||'',icon:'./assets/icon-192.png',badge:'./assets/icon-192.png',tag:d.tag||'geral',data:{url:d.url||'./'}}))});
+self.addEventListener('notificationclick',e=>{e.notification.close();
+  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>{for(const c of l){if('focus' in c)return c.focus()}return self.clients.openWindow((e.notification.data&&e.notification.data.url)||'./')}))});
