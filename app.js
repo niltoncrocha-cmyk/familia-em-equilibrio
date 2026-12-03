@@ -43,8 +43,8 @@ async function loadAll(){if(!family){renderFamily();return}const [m,c,a,t,b,cn,r
  pageAll(()=>client.from('transactions').select('id,account_id,description,counterparty,amount,type,category_id,movement_kind,occurred_on,source,is_extraordinary').eq('family_id',family).order('occurred_on',{ascending:false}).order('id')),
  client.from('investments').select('*').eq('family_id',family).order('balance',{ascending:false})
  ]);for(const r of [m,c,a,t,b])if(r.error)throw r.error;members=m.data||[];categories=c.data||[];accounts=a.data||[];transactions=t.data||[];budgets=b.data||[];connections=cn.error?[]:(cn.data||[]);reviews=rv.error?[]:(rv.data||[]);aliases=al.error?[]:(al.data||[]);history=hs.error?[]:(hs.data||[]);investments=iv.error?[]:(iv.data||[]);renderAll()}
-function loadBills(){if(!client||!family)return;client.from('card_bills').select('*').eq('family_id',family).order('due_date',{ascending:false}).then(r=>{if(r.error)return;cardBills=r.data||[];renderInvestments()})}
-function renderAll(){loadBills();renderMonthPicker();snapshotInvestments();autoSync();renderMonths();renderWealth();renderInvestments();renderAliases();renderDashboard();renderTransactions();renderAccounts();renderBudgets();renderFamily();fillCategories();renderBank()}
+function loadBills(){if(!client||!family)return;client.from('card_bills').select('*').eq('family_id',family).order('due_date',{ascending:false}).then(r=>{if(r.error)return;cardBills=r.data||[];renderInvestments();renderExtras()})}
+function renderAll(){loadBills();renderMonthPicker();snapshotInvestments();autoSync();renderMonths();renderWealth();renderInvestments();renderAliases();renderDashboard();renderTransactions();renderAccounts();renderBudgets();renderFamily();fillCategories();renderBank();renderExtras()}
 const PM={pix:'Pix',cartao_credito:'Cartão de crédito',cartao_debito:'Cartão de débito',boleto:'Boleto',ted_doc:'TED/DOC',dinheiro:'Dinheiro',outro:'Outro'};
 const KIND={normal:'Despesa ou receita normal',transfer:'Transferência entre contas da família',card_bill:'Pagamento de fatura do cartão',donation:'Doação / oferta (conta como despesa)',investment:'Aplicação / resgate de investimento'};
 const catName=t=>t.categories?.name||((t.movement_kind||'normal')==='donation'?'Doações e ofertas':'Sem categoria');
@@ -126,6 +126,7 @@ function renderBank(){
 async function approveReview(row){
   const r=reviews.find(x=>x.id===row.dataset.review);if(!r)return;
   const type=row.querySelector('.rv-type').value,kind=row.querySelector('.rv-kind').value,catId=kind==='normal'?row.querySelector('.rv-cat').value:'',category=categories.find(c=>c.id===catId);
+  if(isCardAcc(r.account_id)&&!r.suggested_type&&type==='expense'&&kind==='normal'&&!confirm('Este item chegou do banco como CRÉDITO no cartão (pode ser estorno ou reembolso). Registrar como despesa mesmo assim?'))throw new Error('Cancelado: nada foi registrado.');
   const {error}=await client.from('transactions').insert({family_id:family,type,amount:Number(r.amount),description:r.description,category_id:catId||null,occurred_on:r.transaction_date,member_user_id:session.user.id,account_id:r.account_id,cost_behavior:category?.cost_behavior||(type==='income'?'income':'variable'),source:'bank_import',movement_kind:kind,payment_method:r.payment_method||null,counterparty:r.counterparty||null,external_transaction_id:r.external_transaction_id,created_by:session.user.id});
   if(error)throw error;
   const {error:e2}=await client.from('bank_import_review').update({review_status:'approved',final_type:type,final_movement:kind,final_category_id:catId||null,reviewed_by:session.user.id,reviewed_at:new Date().toISOString()}).eq('id',r.id);
@@ -146,7 +147,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='39';
+const APP_VERSION='40';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -504,3 +505,87 @@ function renderMonthPicker(){const el=$('monthLabel');if(!el)return;const v=vmon
   el.innerHTML=`<button type="button" class="secondary compact" data-vm="-1" aria-label="Mês anterior">◀</button> <span data-vm="0" style="cursor:pointer;text-transform:capitalize;padding:0 6px">${esc(MONTH_FULL(v))}</span> <button type="button" class="secondary compact" data-vm="1" aria-label="Próximo mês"${v>=cur?' disabled':''}>▶</button>`}
 document.addEventListener('click',e=>{const b=e.target.closest('#monthLabel [data-vm]');if(!b||b.disabled)return;const d=Number(b.dataset.vm),cur=month();
   let v=d===0?cur:shiftMonth(vmonth(),d);if(v>cur)v=cur;viewMonth=v===cur?null:v;renderMonthPicker();renderDashboard();renderBudgets();renderInsights()});
+
+// ===== Alertas, contas fixas, fluxo de caixa, resumo mensal e exportação =====
+const localToday=()=>new Date(Date.now()-4*3600e3).toISOString().slice(0,10); // horário de Manaus/Cuiabá (UTC-4)
+const daysTo=iso=>Math.round((new Date(iso+'T12:00:00Z')-new Date(localToday()+'T12:00:00Z'))/864e5);
+const accName=id=>(accounts.find(x=>x.id===id)?.name||'Cartão').replace(/\s*••••\s*/,' ••');
+const isCardAcc=id=>accounts.find(x=>x.id===id)?.account_type==='credit_card';
+const fixKey=d=>String(d||'').toUpperCase().replace(/PARC(ELA)?\.?\s*\d+\s*\/\s*\d+/g,'').replace(/[^A-Z]/g,'').slice(0,12);
+
+// Contas que se repetem todo mês (aluguel, consórcio, assinaturas, salário...): aparecem em 2 dos 3 meses anteriores, no máximo ~1 vez por mês.
+function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=[1,2,3].map(k=>{const d=new Date(now.slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-k);return d.toISOString().slice(0,7)});
+  const by={};
+  for(const t of history){if(!['normal','donation'].includes(t.movement_kind||'normal'))continue;const m=String(t.occurred_on).slice(0,7);if(m!==cur&&!prevMonths.includes(m))continue;
+    const k=t.type+'|'+fixKey(t.description);if(k.length<6)continue;((by[k]=by[k]||{type:t.type,desc:t.description,months:{}}).months[m]=by[k].months[m]||[]).push(t)}
+  const out=[],med=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
+  for(const o of Object.values(by)){const pm=prevMonths.filter(m=>o.months[m]);if(pm.length<2)continue;
+    if(pm.some(m=>o.months[m].length>2))continue;
+    const amt=med(pm.map(m=>o.months[m].reduce((s,t)=>s+Number(t.amount),0)));if(amt<25)continue;
+    const day=med(pm.map(m=>Number(String(o.months[m][0].occurred_on).slice(8,10)))),paid=o.months[cur]||null,sample=o.months[pm[0]][0];
+    out.push({type:o.type,name:sample.description.replace(/\s+/g,' ').trim().slice(0,40),amt,day,paid:paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,card:isCardAcc(sample.account_id)})}
+  return out.sort((a,b)=>a.day-b.day)}
+
+function billPaid(b){return history.some(t=>t.movement_kind==='card_bill'&&t.account_id===b.account_id&&Math.abs(Number(t.amount)-Number(b.total_amount))<0.01&&String(t.occurred_on)>=addDays(b.due_date,-10))}
+function addDays(iso,n){const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+const bankCash=()=>accounts.filter(a=>a.account_type==='bank_account'&&a.balance!=null).reduce((s,a)=>s+Number(a.balance),0);
+const openBills=()=>cardBills.filter(b=>Number(b.total_amount)>0&&daysTo(b.due_date)>=-1&&!billPaid(b)).sort((x,y)=>String(x.due_date).localeCompare(String(y.due_date)));
+
+function alertsList(){const L=[],ob=openBills();
+  // 1) Faturas vencendo (até 5 dias) e saldo
+  const soon=ob.filter(b=>daysTo(b.due_date)<=5);
+  for(const b of soon){const n=daysTo(b.due_date);L.push({lvl:n<=1?'bad':'warn',t:`Fatura ${esc(accName(b.account_id))} ${n<=0?'vence hoje':n===1?'vence amanhã':'vence em '+n+' dias'} (${formatDate(b.due_date)}): <b>${money(b.total_amount)}</b>`})}
+  if(soon.length){const tot=soon.reduce((s,b)=>s+Number(b.total_amount),0),cash=bankCash();if(cash<tot)L.push({lvl:'bad',t:`O saldo em contas (${money(cash)}) não cobre as faturas dos próximos dias (${money(tot)}).`})}
+  // 2) Créditos no cartão e lançamentos repetidos
+  const cr=reviews.filter(r=>isCardAcc(r.account_id)&&!r.suggested_type&&r.suggested_movement!=='card_bill'&&autoKind(r)!=='card_bill');
+  if(cr.length)L.push({lvl:'warn',t:`${cr.length} crédito(s) de cartão aguardando classificação (${money(cr.reduce((s,r)=>s+Number(r.amount),0))}). Podem ser <b>estornos</b>: não registre como despesa.`});
+  const lim=addDays(localToday(),-45),rep={};
+  for(const t of history){if(t.type!=='expense'||!['normal','donation'].includes(t.movement_kind||'normal')||!isCardAcc(t.account_id)||String(t.occurred_on)<lim)continue;const k=t.occurred_on+'|'+t.description+'|'+t.amount;(rep[k]=rep[k]||[]).push(t)}
+  for(const l of Object.values(rep)){if(l.length>=3)L.push({lvl:'warn',t:`"${esc(l[0].description)}" de ${money(l[0].amount)} aparece ${l.length} vezes em ${formatDate(l[0].occurred_on)} no cartão. Pode ser compra parcelada ou estornada que o banco lançou de uma vez.`})}
+  // 3) Orçamento perto do limite
+  const spend=monthTx().filter(t=>t.type==='expense');
+  for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;
+    if(p>=100)L.push({lvl:'bad',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> estourou: ${money(used)} de ${money(lim2)} (${Math.round(p)}%).`});
+    else if(p>=80)L.push({lvl:'warn',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> em ${Math.round(p)}%: ${money(used)} de ${money(lim2)}.`})}
+  return L}
+function renderAlerts(){const box=$('alertsBox');if(!box)return;const L=alertsList();
+  box.innerHTML=L.length?`<div class="panel" style="margin:10px 0;padding:10px 14px"><strong>Atenção</strong>${L.map(a=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid ${a.lvl==='bad'?'#b3402a':'#c5a45b'}">${a.t}</p>`).join('')}</div>`:''}
+
+function fixedHtml(){const R=detectRecurring();if(!R.length)return '';const mm=localToday().slice(0,7),exp=R.filter(r=>r.type==='expense'),inc=R.filter(r=>r.type==='income');
+  const row=r=>`<div class="tx-row"><div><strong>${esc(r.name)}</strong><small>costuma cair dia ${r.day}${r.card?' · no cartão':''}</small></div><div style="text-align:right"><strong>${money(r.paid??r.amt)}</strong><br><small class="${r.paid!=null?'positive':'muted'}">${r.paid!=null?'✓ já lançado':'ainda não lançado'}</small></div></div>`;
+  const pend=exp.filter(r=>r.paid==null),sp=pend.reduce((s,r)=>s+r.amt,0);
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Contas fixas do mês</strong> <span class="tiny muted">· ${exp.length-pend.length} de ${exp.length} lançadas${pend.length?' · faltam '+money(sp):''}</span></summary>
+    ${exp.map(row).join('')}${inc.length?`<h4 style="margin:12px 0 4px">Entradas que se repetem</h4>${inc.map(row).join('')}`:''}
+    <p class="tiny muted">Detectadas pelo histórico: o que se repetiu em pelo menos 2 dos últimos 3 meses.</p></details>`}
+
+function cashHtml(){const R=detectRecurring(),now=localToday(),end=new Date(now.slice(0,4),Number(now.slice(5,7)),0).getDate(),endISO=now.slice(0,7)+'-'+String(end).padStart(2,'0'),today=Number(now.slice(8,10));
+  const cash=bankCash(),bills=openBills().filter(b=>b.due_date<=endISO),billsSum=bills.reduce((s,b)=>s+Number(b.total_amount),0);
+  const fixedPend=R.filter(r=>r.type==='expense'&&!r.card&&r.paid==null&&r.day>=today),fixSum=fixedPend.reduce((s,r)=>s+r.amt,0);
+  const incPend=R.filter(r=>r.type==='income'&&r.paid==null&&r.day>=today),incSum=incPend.reduce((s,r)=>s+r.amt,0);
+  const end2=cash-billsSum-fixSum+incSum,row=(t,v,c)=>`<div class="tx-row"><div><strong>${t}</strong></div><strong class="${c||''}">${v}</strong></div>`;
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Fluxo de caixa até o fim do mês</strong> <span class="tiny muted">· sobra estimada ${money(end2)}</span></summary>
+    ${row('Saldo hoje nas contas',money(cash))}
+    ${row('Faturas a pagar este mês ('+bills.length+')','− '+money(billsSum),'negative')}
+    ${row('Contas fixas que ainda vão cair ('+fixedPend.length+')','− '+money(fixSum),'negative')}
+    ${row('Entradas esperadas ('+incPend.length+')','+ '+money(incSum),'positive')}
+    ${row('Sobra estimada em '+formatDate(endISO),money(end2),end2>=0?'positive':'negative')}
+    <p class="tiny muted">Não inclui gastos do dia a dia (mercado, combustível, compras novas) nem o que for pago no cartão de crédito. Contas fixas pagas no cartão já estão nas faturas.</p></details>`}
+
+function summaryHtml(){const ag=monthAgg(),now=localToday(),d=new Date(now.slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);const pk=d.toISOString().slice(0,7);d.setUTCMonth(d.getUTCMonth()-1);const pp=d.toISOString().slice(0,7),m=ag[pk];if(!m)return '';
+  const q=ag[pp],net=m.income-m.expense,rate=m.income?net/m.income*100:0,cats=Object.entries(m.cats).sort((x,y)=>y[1]-x[1]).slice(0,3),top=[...m.list].sort((x,y)=>Number(y.amount)-Number(x.amount)).slice(0,3),open=Number(now.slice(8,10))<=7;
+  const dv=q&&q.expense?((m.expense-q.expense)/q.expense*100):null;
+  return `<details class="panel" style="margin:10px 0"${open?' open':''}><summary><strong>Resumo de ${MONTH_FULL(pk)}</strong> <span class="tiny muted">· ${rate>=20?'meta de 20% atingida':'economia de '+rate.toFixed(0)+'%'}</span></summary>
+    <div class="tx-row"><div><strong>Receitas</strong></div><strong class="positive">${money(m.income)}</strong></div>
+    <div class="tx-row"><div><strong>Despesas</strong><small>${dv==null?'':(dv>=0?'+':'−')+Math.abs(dv).toFixed(0)+'% em relação a '+MONTH_FULL(pp)}${m.extra?' · extraordinárias '+money(m.extra):''}</small></div><strong class="negative">${money(m.expense)}</strong></div>
+    <div class="tx-row"><div><strong>Sobrou</strong><small>${rate.toFixed(0)}% da receita · meta 20%</small></div><strong class="${net>=0?'positive':'negative'}">${money(net)}</strong></div>
+    <h4 style="margin:10px 0 4px">Maiores categorias</h4>${cats.map(([n,v])=>`<div class="tx-row"><div><strong>${esc(n)}</strong></div><strong>${money(v)}</strong></div>`).join('')}
+    <h4 style="margin:10px 0 4px">Maiores gastos</h4>${top.map(t=>`<div class="tx-row"><div><strong>${esc(t.description)}</strong><small>${formatDate(t.occurred_on)}</small></div><strong>${money(t.amount)}</strong></div>`).join('')}</details>`}
+
+function renderExtras(){try{renderAlerts();const b=$('extrasBox');if(b)b.innerHTML=summaryHtml()+cashHtml()+fixedHtml()}catch(e){console.warn('extras',e)}}
+
+// Exporta todos os lançamentos (planilha que abre no Excel/Google Planilhas).
+document.addEventListener('click',e=>{if(!e.target.closest('#exportCsv'))return;
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',KIND={normal:'Normal',transfer:'Transferência',card_bill:'Pagamento de fatura',donation:'Doação',investment:'Aplicação/resgate'};
+  const rows=[['Data','Descrição','Valor','Tipo','Movimento','Categoria','Conta','Extraordinário'].map(q).join(';')];
+  for(const t of [...history].sort((a,b)=>String(b.occurred_on).localeCompare(String(a.occurred_on))))rows.push([t.occurred_on,t.description,String(Number(t.amount).toFixed(2)).replace('.',','),t.type==='income'?'Receita':'Despesa',KIND[t.movement_kind||'normal']||t.movement_kind,catLabel(t),t.account_id?accName(t.account_id):'',t.is_extraordinary?'Sim':''].map(q).join(';'));
+  const blob=new Blob(['﻿'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='lancamentos-'+localToday()+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);toast('Planilha gerada com '+history.length+' lançamentos.')});
