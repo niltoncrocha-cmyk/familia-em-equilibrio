@@ -145,7 +145,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='35';
+const APP_VERSION='36';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -439,19 +439,20 @@ function billEstimate(g,items,today){const c=g[0],close=closeDayOf(c),due=Number
   for(const it of prev){const k=baseKey(it.desc,it.v);if(have.has(k))continue;const pm=String(it.desc).match(/PARC(?:ELA)?\.?\s*(\d{1,2})\s*\/\s*(\d{1,2})/i);
     if(pm){if(+pm[1]<+pm[2]){proj.push({desc:it.desc,v:it.v,why:'parcela '+(+pm[1]+1)+'/'+pm[2]});have.add(k)}}
     else if(k2.has(k)){proj.push({desc:it.desc,v:it.v,why:'assinatura mensal'});have.add(k)}}
-  return{nu,cy,close,due,closed,paidAlready,curSum,proj,projSum:sum(proj),B,fixed:!!c.closing_day,ids:g.map(x=>x.id)}}
+  return{nu,cy,close,due,closed,paidAlready,curSum,proj,projSum:sum(proj),B,fixed:!!c.closing_day,conf:g.every(x=>x.closing_confirmed),ids:g.map(x=>x.id)}}
 function estimateHtml(g,items){const today=isoD(new Date()),e=billEstimate(g,items,today),f=d=>formatDate(isoD(d)),tot=e.curSum+e.projSum;
   const row=(t,s,v,x='')=>`<div class="tx-row"><div><strong>${t}</strong><small>${s}</small></div><strong>${v}</strong></div>${x}`;
   const projList=e.proj.length?`<details style="margin:2px 0 6px"><summary class="tiny muted">Ver o que está previsto (${e.proj.length})</summary>${e.proj.map(p=>`<div class="tx-row"><div><strong>${esc(p.desc)}</strong><small>${p.why}</small></div><strong>${money(p.v)}</strong></div>`).join('')}</details>`:'';
   return `<div style="background:rgba(197,164,91,.12);border-radius:10px;padding:8px 10px;margin:6px 0">
-    <p class="tiny" style="margin:0 0 4px"><b>Estimativa das faturas</b> · fecha todo dia ${e.close}${e.fixed?'':' (valor padrão, ajuste abaixo)'} · vence todo dia ${e.due}</p>
+    <p class="tiny" style="margin:0 0 4px"><b>Estimativa das faturas</b> · fecha todo dia ${e.close}${e.conf?'':(e.fixed?' (estimado, confirme abaixo)':' (valor padrão, ajuste abaixo)')} · vence todo dia ${e.due}</p>
     ${e.paidAlready?'':row('Fatura fechada em '+f(e.cy.c1),'Vence em '+f(e.cy.d1)+' · compras de '+f(e.nu?e.cy.c0:new Date(e.cy.c0.getTime()+864e5))+' a '+f(e.nu?new Date(e.cy.c1.getTime()-864e5):e.cy.c1),money(e.closed))}
     ${row('Fatura aberta (fecha em '+f(e.cy.c2)+')','Vence em '+f(e.cy.d2)+' · lançado até agora '+money(e.curSum)+(e.projSum?' + previsto '+money(e.projSum):''),'≈ '+money(tot),projList)}
     <p class="tiny muted" style="margin:4px 0">O banco informa ${money(e.B)} em aberto no total; a estimativa soma ${money((e.paidAlready?0:e.closed)+tot)}. Previsto = parcelas seguintes e assinaturas que repetiram nos 2 ciclos anteriores; compras novas ainda não entram.</p>
-    <label class="tiny muted">Dia do fechamento <input type="number" min="1" max="31" value="${e.close}" data-closeday="${e.ids.join(',')}" style="width:56px"></label> <button class="secondary compact" data-closesave="${e.ids.join(',')}" type="button">Salvar</button></div>`}
+    ${e.conf?`<button class="secondary compact" data-closeedit type="button" style="font-size:11px;padding:2px 8px">Alterar dia do fechamento</button><span data-closebox hidden> `:'<span> '}<label class="tiny muted">Dia do fechamento <input type="number" min="1" max="31" value="${e.close}" data-closeday="${e.ids.join(',')}" style="width:56px"></label> <button class="secondary compact" data-closesave="${e.ids.join(',')}" type="button">Salvar</button></span></div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-closeedit]');if(!b)return;const s=b.nextElementSibling;if(s)s.hidden=false;b.hidden=true});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-closesave]');if(!b)return;const ids=b.dataset.closesave.split(','),inp=b.parentElement.querySelector('[data-closeday]'),v=parseInt(inp.value,10);
-  if(!(v>=1&&v<=31))return toast('Informe um dia entre 1 e 31.');const{error}=await client.from('financial_accounts').update({closing_day:v}).in('id',ids);
-  if(error)return toast('Não foi possível salvar: '+error.message);accounts.forEach(x=>{if(ids.includes(x.id))x.closing_day=v});toast('Dia de fechamento salvo.');renderInvestments()});
+  if(!(v>=1&&v<=31))return toast('Informe um dia entre 1 e 31.');const{error}=await client.from('financial_accounts').update({closing_day:v,closing_confirmed:true}).in('id',ids);
+  if(error)return toast('Não foi possível salvar: '+error.message);accounts.forEach(x=>{if(ids.includes(x.id)){x.closing_day=v;x.closing_confirmed=true}});toast('Dia de fechamento salvo.');renderInvestments()});
 function openCardsHtml(){const cards=accounts.filter(x=>x.account_type==='credit_card'&&x.balance!=null&&Number(x.balance)>0);if(!cards.length)return '';
   const groups={};for(const c of cards){const k=c.credit_limit?c.credit_limit+'|'+c.balance:c.id;(groups[k]=groups[k]||[]).push(c)}
   const blocks=Object.values(groups).map(g=>{const ids=new Set(g.map(c=>c.id)),B=Number(g[0].balance),nameOf=id=>accounts.find(x=>x.id===id)?.name||'Cartão';
