@@ -146,7 +146,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='38';
+const APP_VERSION='39';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -209,13 +209,21 @@ $('scanReview').onclick=()=>{learnMap=null;renderBank();
 
 // Aba Investimentos: carteira importada das contas conectadas + visão de contas e cartões.
 const INV_TYPE={FIXED_INCOME:'Renda fixa',MUTUAL_FUND:'Fundos de investimento',EQUITY:'Ações',ETF:'ETFs',SECURITY:'Previdência e outros títulos',CO:'COE',COE:'COE',OTHER:'Outros'};
+// Rentabilidade: o banco não informa o lucro, então usa o rendimento calculado pela variação diária das cotas (sem contar aportes e resgates).
+function rentMetric(metric,profit,invested){let r=[];try{r=yieldCalc().filter(x=>x.last)}catch(_){}
+  const pc=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%',sg=v=>(v>=0?'+ ':'− ')+money(Math.abs(v));
+  const mo=r.map(x=>x.month).filter(Boolean),all=r.map(x=>x.all).filter(Boolean);
+  if(mo.length){const g=mo.reduce((s,x)=>s+x.gain,0),b=mo.reduce((s,x)=>s+(x.pct?x.gain/(x.pct/100):0),0),ga=all.reduce((s,x)=>s+x.gain,0);
+    return metric('Rentabilidade no mês',sg(g),`${b?pc(g/b*100)+' no mês · ':''}desde o início do registro ${sg(ga)}`)}
+  if(investments.some(i=>i.profit!=null))return metric('Rentabilidade',money(profit),invested?`sobre ${money(invested)} aplicados`:'');
+  return metric('Rentabilidade','—','Aparece depois que o banco atualizar as cotas (os fundos do BB atualizam em dia útil)')}
 function renderInvestments(){const box=$('investmentsContent');if(!box)return;
   const sum=(arr,f)=>arr.reduce((s,x)=>s+(Number(f(x))||0),0);
   const total=sum(investments,i=>i.balance),invested=sum(investments.filter(i=>i.amount_invested!=null),i=>i.amount_invested),profit=sum(investments.filter(i=>i.profit!=null),i=>i.profit);
   const bank=sum(accounts.filter(a=>a.account_type==='bank_account'&&a.balance!=null),a=>a.balance),cards=cardOpen().total;
   const last=investments.map(i=>i.updated_at).sort().pop();
   const metric=(t,v,s)=>`<article class="metric"><span>${t}</span><strong>${v}</strong><small>${s}</small></article>`;
-  let html=`<div class="metric-grid">${metric('Investimentos',money(total),investments.length+' aplicações')}${metric('Saldo em contas',money(bank),'Contas bancárias conectadas')}${metric('Cartões em aberto',money(cards),'Valor usado nos cartões')}${metric('Rentabilidade',investments.some(i=>i.profit!=null)?money(profit):'—',invested?`sobre ${money(invested)} aplicados`:'Quando o banco informar')}</div>`;
+  let html=`<div class="metric-grid">${metric('Investimentos',money(total),investments.length+' aplicações')}${metric('Saldo em contas',money(bank),'Contas bancárias conectadas')}${metric('Cartões em aberto',money(cards),'Valor usado nos cartões')}${rentMetric(metric,profit,invested)}</div>`;
   html+=openCardsHtml();
   if(!investments.length){html+='<div class="panel empty-state">Nenhum investimento encontrado. Toque em <strong>Sincronizar agora</strong> em Contas e cartões. Se continuar vazio, o banco pode não estar compartilhando investimentos no Open Finance: confira as permissões da conexão no MeuPluggy.</div>';box.innerHTML=html;return}
   const groups={};investments.forEach(i=>{const k=i.type||'OTHER';(groups[k]=groups[k]||[]).push(i)});
