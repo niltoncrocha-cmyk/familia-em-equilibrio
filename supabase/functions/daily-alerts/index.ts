@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
       const { data: accs } = await admin.from('financial_accounts').select('id,name').eq('family_id', family);
       const nm = new Map((accs ?? []).map((a) => [a.id, String(a.name).replace(/\s*••••\s*/, ' ••')]));
       const due = bills.filter((b) => !(pays ?? []).some((p) => p.account_id === b.account_id && Math.abs(Number(p.amount) - Number(b.total_amount)) < 0.01));
-      if (due.length) msgs.push({ title: 'Fatura perto do vencimento', body: due.map((b) => `${nm.get(b.account_id) ?? 'Cartão'} vence ${br(b.due_date)}: ${money(b.total_amount)}`).join('\n'), tag: 'faturas' });
+      if (due.length) msgs.push({ title: 'Fatura perto do vencimento', body: due.map((b) => `${nm.get(b.account_id) ?? 'Cartão'} vence ${br(b.due_date)}: ${money(b.total_amount)}`).join('\n'), tag: 'faturas', go: 'cards', actions: [{ action: 'cards', title: 'Ver faturas' }, { action: 'transactions', title: 'Lançamentos' }] });
     }
     // Orçamento: avisa uma vez ao passar de 80% e uma vez ao passar de 100% no mês.
     const mStart = today.slice(0, 7) + '-01';
@@ -54,13 +54,13 @@ Deno.serve(async (req) => {
           if (lv === level) lines.push(level === 100 ? `${nm} estourou: ${money(used)} de ${money(lim)}` : `${nm} em ${Math.round(pct)}%: ${money(used)} de ${money(lim)}`);
         }
       }
-      if (lines.length) msgs.push({ title: 'Orçamento do mês', body: lines.join('\n'), tag: 'orcamento' });
+      if (lines.length) msgs.push({ title: 'Orçamento do mês', body: lines.join('\n'), tag: 'orcamento', go: 'budgets', actions: [{ action: 'budgets', title: 'Ver orçamentos' }, { action: 'transactions', title: 'Lançamentos' }] });
     }
-    if (today.slice(8, 10) === '01') msgs.push({ title: 'Resumo do mês anterior pronto', body: 'Abra o app para ver quanto a família gastou e se a meta de 20% foi atingida.', tag: 'resumo' });
+    if (today.slice(8, 10) === '01') msgs.push({ title: 'Resumo do mês anterior pronto', body: 'Abra o app para ver quanto a família gastou e se a meta de 20% foi atingida.', tag: 'resumo', go: 'months', actions: [{ action: 'months', title: 'Ver meses' }, { action: 'plan', title: 'Planejamento' }] });
     report.push({ family, assinaturas: list.length, avisos: msgs.length });
     for (const m of msgs) for (const s of list) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ ...m, url: './' }));
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(m));
         sent++;
       } catch (e) {
         if (e?.statusCode === 404 || e?.statusCode === 410) { await admin.from('push_subscriptions').delete().eq('id', s.id); removed++; } else failed++;

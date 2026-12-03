@@ -28,7 +28,7 @@ document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',(
 $('quickAdd').onclick=$('newTransaction').onclick=()=>{prepareTransactionForm();openDialog('transactionDialog')};$('newAccount').onclick=()=>{prepareMemberSelect('accountOwner');openDialog('accountDialog')};$('newBudget').onclick=()=>{prepareBudgetForm();openDialog('budgetDialog')};$('logoutBtn').onclick=async()=>{if(client)await client.auth.signOut();session=null;showAuth()};
 $('authForm').addEventListener('submit',async e=>{e.preventDefault();if(!configured){message('authMessage','Configure primeiro a URL e a chave pública do Supabase no app.js.');return}const {data,error}=await client.auth.signInWithPassword({email:$('authEmail').value,password:$('authPassword').value});if(error){message('authMessage',error.message);return}session=data.session;await boot()});
 $('signupBtn').onclick=async()=>{if(!configured){message('authMessage','Configure primeiro a URL e a chave pública do Supabase no app.js.');return}const {data,error}=await client.auth.signUp({email:$('authEmail').value,password:$('authPassword').value});if(error){message('authMessage',error.message);return}message('authMessage',data.session?'Acesso criado. Entre para continuar.':'Acesse seu e-mail para confirmar o cadastro e depois entre.');};
-async function boot(){showApp();$('sideUser').textContent=session.user.email;try{await loadFamily();await loadAll()}catch(e){toast('Não foi possível carregar os dados: '+e.message)}}
+async function boot(){showApp();$('sideUser').textContent=session.user.email;try{await loadFamily();await loadAll();goParam()}catch(e){toast('Não foi possível carregar os dados: '+e.message)}}
 async function loadFamily(){let {data,error}=await client.from('family_members').select('family_id,role,display_name').eq('user_id',session.user.id).eq('active',true).maybeSingle();if(error)throw error;if(!data){$('familyInfo').innerHTML='<p class="muted">Seu usuário ainda não está vinculado a uma família. Execute a função de configuração inicial descrita no README ou peça ao administrador para concluir o cadastro.</p>';return}family=data.family_id;}
 // Busca em páginas de 1.000 linhas (o servidor limita cada resposta), até 10.000 lançamentos.
 async function pageAll(q){const out=[];for(let from=0;from<10000;from+=1000){const{data,error}=await q().range(from,from+999);if(error)return{data:out,error};out.push(...(data||[]));if(!data||data.length<1000)break}return{data:out,error:null}}
@@ -148,7 +148,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='43';
+const APP_VERSION='44';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -642,7 +642,7 @@ function suggestHtml(){const S=budgetSuggestions();if(!S.length)return `<article
     ${S.map(s=>`<div class="tx-row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-sug="${s.cid}" data-val="${s.sug}" checked><span><strong>${esc(s.name)}</strong><small style="display:block">média ${money(s.avg)} · ${s.fixed?'fixa':'variável'}</small></span></label><strong>${money(s.sug)}</strong></div>`).join('')}
     <button class="primary compact" id="sugApply" type="button" style="margin-top:8px">Aplicar selecionados em ${MONTH_FULL(month())}</button></article>`}
 
-function renderPlan(){const b=$('planContent');if(!b)return;try{b.innerHTML=debtsHtml()+reserveHtml()+goalsHtml()+suggestHtml()}catch(e){console.warn('plan',e);b.innerHTML='<div class="panel empty-state">Não foi possível montar o planejamento agora.</div>'}}
+function renderPlan(){const b=$('planContent');if(!b)return;try{b.innerHTML=debtsHtml()+simHtml()+reserveHtml()+subsHtml()+goalsHtml()+irHtml()+suggestHtml()}catch(e){console.warn('plan',e);b.innerHTML='<div class="panel empty-state">Não foi possível montar o planejamento agora.</div>'}}
 document.addEventListener('click',async e=>{const t=e.target;
   try{
   if(t.closest('#reserveSave')){const v=parseInt($('reserveMonths').value,10);if(!(v>=1&&v<=36))return toast('Informe de 1 a 36 meses.');const row=goals.find(g=>g.kind==='reserve');
@@ -756,10 +756,71 @@ function anomalies(){const L=[],since=addDays(localToday(),-10),by={};
   for(const [k,l] of Object.entries(by)){const rec=l.filter(t=>String(t.occurred_on)>=since);if(!rec.length)continue;const old=l.filter(t=>String(t.occurred_on)<since).map(t=>Number(t.amount)).sort((a,b)=>a-b);if(old.length<3)continue;
     const med=old[Math.floor(old.length/2)];for(const t of rec){const a=Number(t.amount);if(a>=50&&a>med*2.5)L.push({lvl:'warn',t:`"${esc(t.description)}" de <b>${money(a)}</b> em ${formatDate(t.occurred_on)} está bem acima do normal (costuma ser ${money(med)}).`})}}
   return L.slice(0,4)}
-function renderNew(){try{let el=$('newBox');if(!el){const x=$('extrasBox');if(!x)return;x.insertAdjacentHTML('afterend','<div id="newBox"></div>');el=$('newBox')}el.innerHTML=compareHtml()+peopleHtml()+billsCheckHtml();renderSugBar()}catch(e){console.warn('new',e)}}
+function renderNew(){try{let el=$('newBox');if(!el){const x=$('extrasBox');if(!x)return;x.insertAdjacentHTML('afterend','<div id="newBox"></div>');el=$('newBox')}el.innerHTML=forecastHtml()+compareHtml()+peopleHtml()+billsCheckHtml();renderSugBar()}catch(e){console.warn('new',e)}}
 document.addEventListener('click',async e=>{const b=e.target.closest('#approveSug');if(!b)return;b.disabled=true;
   try{const L=sugEligible();if(!L.length)return;if(!confirm(`Aprovar ${L.length} lançamento(s) com a categoria sugerida? Você ainda pode corrigir depois em Lançamentos.`)){b.disabled=false;return}
     const rows=L.map(({r,type,kind,cat})=>{const c=categories.find(x=>x.id===cat);return{family_id:family,type,amount:Number(r.amount),description:r.description,category_id:cat||null,occurred_on:r.transaction_date,member_user_id:session.user.id,account_id:r.account_id,cost_behavior:c?.cost_behavior||(type==='income'?'income':'variable'),source:'bank_import',movement_kind:kind,payment_method:r.payment_method||null,counterparty:r.counterparty||null,external_transaction_id:r.external_transaction_id,created_by:session.user.id}});
     const ins=await client.from('transactions').insert(rows);if(ins.error)throw ins.error;
     for(const {r,type,kind,cat} of L){const u=await client.from('bank_import_review').update({review_status:'approved',final_type:type,final_movement:kind,final_category_id:cat||null,reviewed_by:session.user.id,reviewed_at:new Date().toISOString()}).eq('id',r.id);if(u.error)throw u.error}
     toast(L.length+' lançamento(s) aprovados.');await loadAll()}catch(err){toast('Não foi possível aprovar: '+(err.message||err));b.disabled=false}});
+
+// ===== v44: previsão do mês, assinaturas, simulador "e se?" e imposto de renda =====
+function ym(offset){const d=new Date(localToday().slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+offset);return d.toISOString().slice(0,7)}
+// Previsão do resultado do mês: o que já aconteceu + ritmo dos gastos variáveis + contas fixas e rendas esperadas ainda não lançadas.
+function forecastHtml(){const now=localToday(),cur=now.slice(0,7),d=Number(now.slice(8,10)),N=new Date(now.slice(0,4),Number(now.slice(5,7)),0).getDate();if(d<3)return '';
+  const ag=monthAgg()[cur];if(!ag)return '';const R=detectRecurring(),left=N-d;
+  const fixedExp=R.filter(r=>r.type==='expense'&&r.paid==null&&r.day>d).reduce((s,r)=>s+r.amt,0),incPend=R.filter(r=>r.type==='income'&&r.paid==null&&r.day>d).reduce((s,r)=>s+r.amt,0);
+  const recPaid=R.filter(r=>r.type==='expense'&&r.paid!=null).reduce((s,r)=>s+r.paid,0),varSoFar=Math.max(0,ag.expense-ag.extra-recPaid),pace=varSoFar/d,varLeft=pace*left;
+  const expF=ag.expense+fixedExp+varLeft,incF=ag.income+incPend,res=incF-expF,row=(t,v,c)=>`<div class="tx-row"><div><strong>${t}</strong></div><strong class="${c||''}">${v}</strong></div>`;
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Previsão do mês</strong> <span class="tiny muted">· ${res>=0?'deve fechar no azul':'deve fechar no vermelho'}: ${money(res)}</span></summary>
+    ${row('Receitas (recebido + esperado)',money(incF),'positive')}${row('Despesas já feitas',money(ag.expense),'negative')}${row('Contas fixas que ainda faltam',money(fixedExp),'negative')}${row('Gasto variável até o dia '+N+' (ritmo de '+money(pace)+'/dia)',money(varLeft),'negative')}
+    ${row('Resultado estimado',money(res),res>=0?'positive':'negative')}<p class="tiny muted">Estimativa: não inclui itens extraordinários nem faturas de cartão (que já entram como gastos no dia da compra).</p></details>`}
+// Assinaturas: cobranças mensais de serviços
+const SUBRE=/netflix|spotify|youtube|google|microsoft|amazon\s*prime|amazonprime|prime video|disney|hbo|max\b|globoplay|deezer|apple|icloud|anthropic|claude|openai|chatgpt|canva|adobe|dropbox|starlink|vercel|github|notion|office|paramount|telecine|premiere|crunchyroll|linkedin|zoom|nordvpn|registrobr|dl\*|assinatura/i;
+function subsList(){const by={},now=localToday(),cut=ym(-4);
+  for(const t of history){if(t.type!=='expense'||!kindOk(t))continue;const m=String(t.occurred_on).slice(0,7);if(m<cut)continue;const cat=(typeof catLabel==='function'?catLabel(t):'')||'';if(!(SUBRE.test(t.description)||/assinatura/i.test(cat)))continue;
+    const k=fixKey(t.description);if(k.length<4)continue;const o=by[k]||(by[k]={name:String(t.description).replace(/\s+/g,' ').trim().slice(0,32),rows:[]});o.rows.push(t)}
+  const out=[];for(const o of Object.values(by)){const ms={};for(const t of o.rows){const m=String(t.occurred_on).slice(0,7);(ms[m]=ms[m]||[]).push(t)}const keys=Object.keys(ms).sort();
+    if(keys.length<2&&!(keys.length===1&&keys[0]===now.slice(0,7)&&o.rows.length===1))continue;if(keys.some(k=>ms[k].length>2))continue;
+    const sum=k=>ms[k].reduce((s,t)=>s+Number(t.amount),0),last=sum(keys[keys.length-1]),prev=keys.length>1?sum(keys[keys.length-2]):null,first=o.rows.reduce((m,t)=>String(t.occurred_on)<m?String(t.occurred_on):m,'9999');
+    out.push({name:o.name,amt:last,prev,up:prev!=null&&last>prev*1.03+0.01,isNew:keys.length===1||first>addDays(now,-35),lastMonth:keys[keys.length-1]})}
+  return out.filter(x=>x.lastMonth>=ym(-1)).sort((a,b)=>b.amt-a.amt)}
+function subsHtml(){const L=subsList();if(!L.length)return '';const mo=L.reduce((s,x)=>s+x.amt,0);
+  return `<article class="panel"><h3>Assinaturas</h3><p class="muted">Cobranças mensais de serviços: <b>${money(mo)}/mês</b> · <b>${money(mo*12)}/ano</b>.</p>
+    ${L.map(x=>`<div class="tx-row"><div><strong>${esc(x.name)}</strong><small>${x.up?`<span style="color:#b3402a">▲ subiu de ${money(x.prev)}</span>`:x.isNew?'<span style="color:#c5a45b">nova</span>':'sem mudança'}</small></div><strong>${money(x.amt)}</strong></div>`).join('')}
+    <p class="tiny muted">Identificadas pelo nome da cobrança e pela categoria Assinaturas. Se alguma não estiver na lista, ela ainda não apareceu em 2 meses seguidos.</p></article>`}
+// Simulador "e se?"
+let SIM={total:'',n:'10',kind:'parc'};
+function simHtml(){return `<article class="panel"><h3>Simulador “e se?”</h3><p class="muted">Veja como uma compra parcelada ou um gasto fixo novo afetaria os próximos 12 meses.</p>
+  <div class="form-grid"><label>Tipo<select id="simKind"><option value="parc"${SIM.kind==='parc'?' selected':''}>Compra parcelada (valor total)</option><option value="fixo"${SIM.kind==='fixo'?' selected':''}>Gasto fixo mensal (valor por mês)</option></select></label>
+  <label>Valor (R$)<input id="simTotal" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(SIM.total)}" style="font-size:16px"></label>
+  <label>Parcelas<input id="simN" type="number" min="1" max="60" value="${esc(SIM.n)}" style="font-size:16px"></label>
+  <div class="span-2"><button class="primary" type="button" id="simGo">Simular</button></div></div><div id="simOut"></div></article>`}
+function simRun(){const kind=$('simKind').value,total=Number($('simTotal').value),n=Math.max(1,Math.min(60,parseInt($('simN').value,10)||1));SIM={total:$('simTotal').value,n:String(n),kind};
+  if(!(total>0))return toast('Informe o valor da simulação.');
+  const ag=monthAgg(),cur=localToday().slice(0,7),ks=Object.keys(ag).filter(k=>k<cur).sort().slice(-3);if(!ks.length)return toast('Ainda não há meses fechados para comparar.');
+  const inc=ks.reduce((s,k)=>s+ag[k].income,0)/ks.length,exp=ks.reduce((s,k)=>s+ag[k].expense-ag[k].extra,0)/ks.length,base=inc-exp,{items,cont}=debts(),now=items.reduce((s,x)=>s+x.amt,0);
+  const per=kind==='parc'?total/n:total;let neg=0,minv=Infinity;
+  const rows=[...Array(12)].map((_,i)=>{const k=i+1,still=items.filter(x=>x.left>=k).reduce((s,x)=>s+x.amt,0),relief=now-still,sim=(kind==='fixo'||k<=n)?per:0,without=base+relief,withSim=without-sim;if(withSim<0)neg++;minv=Math.min(minv,withSim);return{m:ym(k),without,sim,withSim}});
+  const res=reserveHtml?investments.filter(i=>!['EQUITY','ETF'].includes(i.type)).reduce((s,i)=>s+Number(i.balance||0),0):0;
+  $('simOut').innerHTML=`<p style="margin:10px 0"><b>${per.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}/mês</b> ${kind==='parc'?`durante ${n} meses`:'sem prazo'}. Média dos últimos meses: receita ${money(inc)}, despesa recorrente ${money(exp)} (sobra de ${money(base)}).</p>
+    <p class="${neg?'negative':'positive'}" style="margin:6px 0"><b>${neg?`Em ${neg} dos próximos 12 meses a conta ficaria negativa (pior mês: ${money(minv)}).`:`A sobra mensal continua positiva (pior mês: ${money(minv)}).`}</b>${neg&&res>0?` A reserva de ${money(res)} cobriria ${money(res)} de déficit.`:''}</p>
+    ${rows.map(r=>`<div class="tx-row"><div><strong>${MES(r.m+'-15')}</strong><small>sem a simulação: ${money(r.without)}</small></div><strong class="${r.withSim>=0?'positive':'negative'}">${money(r.withSim)}</strong></div>`).join('')}<p class="tiny muted">Estimativa baseada na média dos últimos meses e no fim das parcelas atuais. Não é uma previsão exata.</p>`}
+document.addEventListener('click',e=>{if(e.target.closest('#simGo'))try{simRun()}catch(err){toast('Não foi possível simular: '+(err.message||err))}});
+// Imposto de renda: despesas com saúde e educação do ano, com comprovantes anexados
+const IRSAUDE=/consult|exame|saude|psicol|dent|hospital|fisio|fono|medic|terap|clinic|laborat|plano de saude/i,IREDU=/educa|escola|faculdade|curso|mensalidade|colegio|universid/i;
+let IRYEAR=null;
+function irItems(y){const out={saude:[],edu:[]};for(const t of history){if(t.type!=='expense'||!kindOk(t)||String(t.occurred_on).slice(0,4)!==String(y))continue;const c=(typeof catLabel==='function'?catLabel(t):'')||'';
+    if(/farm/i.test(c))continue;if(IRSAUDE.test(c))out.saude.push(t);else if(IREDU.test(c))out.edu.push(t)}return out}
+function irHtml(){const now=localToday(),yrs=[...new Set(history.map(t=>String(t.occurred_on).slice(0,4)))].sort().reverse();if(!yrs.length)return '';const y=IRYEAR&&yrs.includes(IRYEAR)?IRYEAR:yrs[0];IRYEAR=y;const it=irItems(y),sum=a=>a.reduce((s,t)=>s+Number(t.amount),0),att=a=>a.filter(t=>(txFiles[t.id]||[]).length).length;
+  const blk=(t,a)=>`<h4 style="margin:12px 0 4px">${t}: ${money(sum(a))} <small class="muted">· ${a.length} lançamento(s), ${att(a)} com comprovante</small></h4>${a.slice(0,8).map(x=>`<div class="tx-row"><div><strong>${esc(x.description)}</strong><small>${formatDate(x.occurred_on)}${(txFiles[x.id]||[]).length?' · 📎 com comprovante':' · sem comprovante'}</small></div><strong>${money(x.amount)}</strong></div>`).join('')}${a.length>8?`<p class="tiny muted">…e mais ${a.length-8} na planilha.</p>`:''}`;
+  return `<article class="panel"><h3>Imposto de renda</h3><p class="muted">Despesas de <b>saúde</b> e <b>educação</b> que costumam ser dedutíveis. <select id="irYear" style="font-size:16px">${yrs.map(v=>`<option${v===y?' selected':''}>${v}</option>`).join('')}</select></p>
+  ${blk('Saúde',it.saude)}${blk('Educação',it.edu)}<div style="margin-top:10px"><button class="secondary compact" type="button" id="irCsv">Baixar planilha do ano</button></div>
+  <p class="tiny muted">Apoio para organizar, não substitui o contador. Farmácia não entra (só vale com internação), e o comprovante precisa ter CPF ou CNPJ do prestador. Confira as regras do ano na Receita.</p></article>`}
+document.addEventListener('change',e=>{if(e.target.id==='irYear'){IRYEAR=e.target.value;renderPlan()}});
+document.addEventListener('click',e=>{if(!e.target.closest('#irCsv'))return;const it=irItems(IRYEAR),rows=[['Grupo','Data','Descrição','Valor','Comprovante']];
+  for(const [g,a] of [['Saúde',it.saude],['Educação',it.edu]])for(const t of [...a].sort((x,y)=>String(x.occurred_on).localeCompare(String(y.occurred_on))))rows.push([g,t.occurred_on,t.description,String(Number(t.amount).toFixed(2)).replace('.',','),(txFiles[t.id]||[]).length?'Sim':'Não']);
+  const csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='imposto-de-renda-'+IRYEAR+'.csv';document.body.appendChild(a);a.click();a.remove()});
+// Abrir direto na tela indicada pelo aviso do celular
+function goParam(){try{const g=new URLSearchParams(location.search).get('go');if(g&&$(g+'Page'))navigate(g)}catch(_){}}
+try{navigator.serviceWorker&&navigator.serviceWorker.addEventListener('message',e=>{const g=e.data&&e.data.go;if(g&&$(g+'Page'))navigate(g)})}catch(_){}

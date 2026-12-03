@@ -1,4 +1,4 @@
-const CACHE='familia-equilibrio-v43';
+const CACHE='familia-equilibrio-v44';
 const FILES=['./','./index.html','./styles.css','./app.js','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png'];
 
 self.addEventListener('install',e=>{
@@ -30,6 +30,7 @@ self.addEventListener('fetch',e=>{
 
 // Avisos (Web Push) enviados pelo servidor.
 self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(_){d={body:e.data?e.data.text():''}}
-  e.waitUntil(self.registration.showNotification(d.title||'Família em Equilíbrio',{body:d.body||'',icon:'./assets/icon-192.png',badge:'./assets/icon-192.png',tag:d.tag||'geral',data:{url:d.url||'./'}}))});
-self.addEventListener('notificationclick',e=>{e.notification.close();
-  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>{for(const c of l){if('focus' in c)return c.focus()}return self.clients.openWindow((e.notification.data&&e.notification.data.url)||'./')}))});
+  e.waitUntil(self.registration.showNotification(d.title||'Família em Equilíbrio',{body:d.body||'',icon:'./assets/icon-192.png',badge:'./assets/icon-192.png',tag:d.tag||'geral',actions:(d.actions||[]).slice(0,2),data:{go:d.go||'dashboard'}}))});
+// Toque no aviso (ou num botão) abre o app direto na tela certa.
+self.addEventListener('notificationclick',e=>{e.notification.close();const go=(e.action&&e.action!=='open'?e.action:(e.notification.data&&e.notification.data.go))||'dashboard';
+  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>{for(const c of l){if('focus' in c){c.postMessage({go});return c.focus()}}return self.clients.openWindow('./?go='+go)}))});
