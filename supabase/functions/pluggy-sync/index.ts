@@ -98,6 +98,21 @@ async function syncFamily(sb, uid, displayName, family) {
     const errors = [];
     const details = [];
 
+    // Pede à Pluggy que busque dados novos nos bancos antes de ler (senão só vem o que ela já tinha guardado).
+    try {
+      await Promise.all(conns.map(async (c) => {
+        try {
+          const r = await fetch(`${PLUGGY}/items/${encodeURIComponent(c.item_id)}`, { method: 'PATCH', headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' }, body: '{}' });
+          details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): pedido de atualização ao banco → ${r.status}`);
+        } catch (_) { /* opcional */ }
+      }));
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        const sts = await Promise.all(conns.map((c) => pluggyGet(`/items/${encodeURIComponent(c.item_id)}`, key).then((x) => String(x.status)).catch(() => 'ERR')));
+        if (!sts.some((x) => x === 'UPDATING' || x === 'LOGIN_IN_PROGRESS')) break;
+      }
+    } catch (_) { /* a leitura segue mesmo assim */ }
+
     for (const c of conns) {
       try {
       const accData = await pluggyGet(`/accounts?itemId=${encodeURIComponent(c.item_id)}`, key);
@@ -106,7 +121,7 @@ async function syncFamily(sb, uid, displayName, family) {
       try {
         const it = await pluggyGet(`/items/${encodeURIComponent(c.item_id)}`, key);
         const parts = list.map((a) => `${a.type === 'CREDIT' ? 'cartão' : 'conta'} saldo ${a.balance ?? '?'}`).join(', ');
-        details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): situação ${it.status}/${it.executionStatus ?? '-'}${it.error?.code ? ' erro ' + it.error.code : ''}; ${parts}`);
+        details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): situação ${it.status}/${it.executionStatus ?? '-'} (banco atualizou em ${it.lastUpdatedAt ?? '?'}${it.autoSyncDisabled ? ', sync automático DESLIGADO' : ''})${it.error?.code ? ' erro ' + it.error.code : ''}; ${parts}`);
         // Saúde da conexão: o app avisa quando o banco pede nova autorização.
         await sb.from('bank_connections').update({ item_status: `${it.status}/${it.executionStatus ?? '-'}`, status_checked_at: new Date().toISOString() }).eq('id', c.id);
       } catch (_) { details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): situação indisponível`); }
