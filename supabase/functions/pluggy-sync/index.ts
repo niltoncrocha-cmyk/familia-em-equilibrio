@@ -100,6 +100,8 @@ async function syncFamily(sb, uid, displayName, family) {
         const it = await pluggyGet(`/items/${encodeURIComponent(c.item_id)}`, key);
         const parts = list.map((a) => `${a.type === 'CREDIT' ? 'cartão' : 'conta'} saldo ${a.balance ?? '?'}`).join(', ');
         details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): situação ${it.status}/${it.executionStatus ?? '-'}${it.error?.code ? ' erro ' + it.error.code : ''}; ${parts}`);
+        // Saúde da conexão: o app avisa quando o banco pede nova autorização.
+        await sb.from('bank_connections').update({ item_status: `${it.status}/${it.executionStatus ?? '-'}`, status_checked_at: new Date().toISOString() }).eq('id', c.id);
       } catch (_) { details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): situação indisponível`); }
       const extIds = list.map((a) => a.id);
 
@@ -321,11 +323,12 @@ async function syncFamily(sb, uid, displayName, family) {
         try { institution = (await pluggyGet(`/items/${encodeURIComponent(c.item_id)}`, key))?.connector?.name ?? null; } catch (_) { /* opcional */ }
       }
       await sb.from('bank_connections')
-        .update({ last_synced_at: new Date().toISOString(), institution })
+        .update({ last_synced_at: new Date().toISOString(), institution, sync_error: null })
         .eq('id', c.id);
       } catch (e) {
         // Um banco com problema não impede a sincronização dos demais.
         errors.push(`${c.institution || 'Banco'}: ${e?.message || 'erro desconhecido'}`);
+        await sb.from('bank_connections').update({ sync_error: String(e?.message || 'erro').slice(0, 300), status_checked_at: new Date().toISOString() }).eq('id', c.id);
       }
     }
 

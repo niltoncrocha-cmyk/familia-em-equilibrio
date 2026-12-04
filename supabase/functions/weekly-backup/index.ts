@@ -17,6 +17,21 @@ async function all(sb, table, family, cols, order) {
   return out;
 }
 
+// Leitor simples de CSV (aspas duplas, separador ';') usado só para conferir o backup depois de gravado.
+function parseCsv(text) {
+  const rows = []; let row = [], cur = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else inQ = false; } else cur += ch; }
+    else if (ch === '"') inQ = true;
+    else if (ch === ';') { row.push(cur); cur = ''; }
+    else if (ch === '\n') { row.push(cur.replace(/\r$/, '')); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur || row.length) { row.push(cur.replace(/\r$/, '')); rows.push(row); }
+  return rows;
+}
+
 Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get('SUPABASE_URL'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));
   const h = req.headers.get('x-cron-secret');
@@ -48,12 +63,22 @@ Deno.serve(async (req) => {
       const up2 = await admin.storage.from('backups').upload(`${f.id}/dados-${stamp}.json`, new Blob([data], { type: 'application/json' }), { upsert: true, contentType: 'application/json' });
       if (up1.error) throw up1.error;
       if (up2.error) throw up2.error;
+      // Conferência: baixa o que foi gravado e compara com o banco (linhas e soma dos valores).
+      const dl1 = await admin.storage.from('backups').download(`${f.id}/lancamentos-${stamp}.csv`);
+      const dl2 = await admin.storage.from('backups').download(`${f.id}/dados-${stamp}.json`);
+      if (dl1.error || dl2.error) throw new Error('Backup gravado mas não foi possível reler para conferir.');
+      const parsed = parseCsv((await dl1.data.text()).replace(/^\uFEFF/, '')).filter((r) => r.length > 1).slice(1);
+      const sumCsv = parsed.reduce((a, r) => a + (r[3] === 'Receita' ? 1 : -1) * Number(String(r[2]).replace(',', '.')), 0);
+      const sumDb = tx.reduce((a, t) => a + (t.type === 'income' ? 1 : -1) * Number(t.amount), 0);
+      const j = JSON.parse(await dl2.data.text());
+      const verif = { linhas_csv: parsed.length, linhas_banco: tx.length, soma_confere: Math.abs(sumCsv - sumDb) < 0.01, json_ok: Array.isArray(j.categorias) && j.categorias.length === cats.length && Array.isArray(j.contas) && j.contas.length === accs.length };
+      if (parsed.length !== tx.length || !verif.soma_confere || !verif.json_ok) throw new Error('Conferência do backup falhou: ' + JSON.stringify(verif));
       // Mantém só as 12 últimas cópias de cada tipo.
       const { data: files } = await admin.storage.from('backups').list(f.id, { limit: 200 });
       const names = (files ?? []).map((x) => x.name).sort().reverse();
       const old = [...names.filter((n) => n.startsWith('lancamentos-')).slice(12), ...names.filter((n) => n.startsWith('dados-')).slice(12)];
       if (old.length) await admin.storage.from('backups').remove(old.map((n) => `${f.id}/${n}`));
-      out.push({ family: f.id, lancamentos: tx.length, csv_bytes: csv.length, removidos: old.length });
+      out.push({ family: f.id, lancamentos: tx.length, csv_bytes: csv.length, removidos: old.length, conferencia: verif });
     } catch (e) { out.push({ family: f.id, error: String(e?.message || e) }); }
   }
   return json({ ok: true, out });

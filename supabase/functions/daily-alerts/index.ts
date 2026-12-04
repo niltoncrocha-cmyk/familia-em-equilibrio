@@ -34,6 +34,10 @@ Deno.serve(async (req) => {
       const due = bills.filter((b) => !(pays ?? []).some((p) => p.account_id === b.account_id && Math.abs(Number(p.amount) - Number(b.total_amount)) < 0.01));
       if (due.length) msgs.push({ title: 'Fatura perto do vencimento', body: due.map((b) => `${nm.get(b.account_id) ?? 'Cartão'} vence ${br(b.due_date)}: ${money(b.total_amount)}`).join('\n'), tag: 'faturas', go: 'cards', actions: [{ action: 'cards', title: 'Ver faturas' }, { action: 'transactions', title: 'Lançamentos' }] });
     }
+    // Banco que precisa ser reconectado (ou parou de sincronizar há mais de 3 dias).
+    const { data: cons } = await admin.from('bank_connections').select('institution,last_synced_at,item_status,sync_error').eq('family_id', family);
+    const badBanks = (cons ?? []).filter((c) => /LOGIN_ERROR|OUTDATED|WAITING_USER|INVALID|CREDENTIALS|ERROR/.test(String(c.item_status ?? '').toUpperCase()) || /\b(401|403|404|410)\b/.test(String(c.sync_error ?? '')) || (c.last_synced_at && Date.now() - new Date(c.last_synced_at).getTime() > 3 * 864e5));
+    if (badBanks.length) msgs.push({ title: 'Banco precisa ser reconectado', body: badBanks.map((c) => `${c.institution ?? 'Banco'}: refaça a autorização para voltar a receber lançamentos`).join('\n'), tag: 'banco', go: 'cards', actions: [{ action: 'cards', title: 'Abrir contas' }] });
     // Orçamento: avisa uma vez ao passar de 80% e uma vez ao passar de 100% no mês.
     const mStart = today.slice(0, 7) + '-01';
     const { data: bds } = await admin.from('budgets').select('id,category_id,amount,member_user_id,categories!budgets_category_id_fkey(name)').eq('family_id', family).eq('month', mStart);

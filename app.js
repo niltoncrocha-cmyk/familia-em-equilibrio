@@ -36,9 +36,9 @@ async function loadAll(){if(!family){renderFamily();return}const [m,c,a,t,b,cn,r
  client.from('family_members').select('user_id,display_name,role').eq('family_id',family).eq('active',true),
  client.from('categories').select('*').or(`family_id.eq.${family},family_id.is.null`).order('name'),
  client.from('financial_accounts').select('*').eq('family_id',family).eq('active',true).order('name'),
- pageAll(()=>client.from('transactions').select('*,categories!transactions_category_id_fkey(name,kind),family_members!transactions_family_member_fkey(display_name),financial_accounts!transactions_account_id_fkey(name)').eq('family_id',family).order('occurred_on',{ascending:false}).order('id')),
+ pageAll(()=>client.from('transactions').select('*,categories!transactions_category_id_fkey(name,kind),family_members!transactions_family_member_fkey(display_name),financial_accounts!transactions_account_id_fkey(name)').eq('family_id',family).gte('occurred_on',new Date(Date.now()-760*864e5).toISOString().slice(0,10)).order('occurred_on',{ascending:false}).order('id')),
  client.from('budgets').select('*,categories(name)').eq('family_id',family).eq('month',month()+'-01'),
- client.from('bank_connections').select('id,institution,last_synced_at').eq('family_id',family).order('created_at'),
+ client.from('bank_connections').select('id,institution,last_synced_at,item_status,sync_error,status_checked_at').eq('family_id',family).order('created_at'),
  client.from('bank_import_review').select('*').eq('family_id',family).eq('review_status','pending').order('transaction_date',{ascending:false}).limit(200),
  client.from('family_aliases').select('id,name').eq('family_id',family).order('name'),
  pageAll(()=>client.from('transactions').select('id,account_id,description,counterparty,amount,type,category_id,movement_kind,occurred_on,source,is_extraordinary').eq('family_id',family).order('occurred_on',{ascending:false}).order('id')),
@@ -148,7 +148,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='44';
+const APP_VERSION='45';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -543,6 +543,9 @@ function alertsList(){const L=[],ob=openBills();
   const lim=addDays(localToday(),-45),rep={};
   for(const t of history){if(t.type!=='expense'||!['normal','donation'].includes(t.movement_kind||'normal')||!isCardAcc(t.account_id)||String(t.occurred_on)<lim)continue;const k=t.occurred_on+'|'+t.description+'|'+t.amount;(rep[k]=rep[k]||[]).push(t)}
   for(const l of Object.values(rep)){if(l.length>=3)L.push({lvl:'warn',t:`"${esc(l[0].description)}" de ${money(l[0].amount)} aparece ${l.length} vezes em ${formatDate(l[0].occurred_on)} no cartão. Pode ser compra parcelada ou estornada que o banco lançou de uma vez.`})}
+  // Banco que pede nova autorização ou parou de sincronizar
+  for(const cn of connections){const st=String(cn.item_status||'').toUpperCase(),old=cn.last_synced_at&&(Date.now()-new Date(cn.last_synced_at).getTime())>3*864e5,bad=/LOGIN_ERROR|OUTDATED|WAITING_USER|INVALID|CREDENTIALS|ERROR/.test(st)||/\b(401|403|404|410)\b/.test(String(cn.sync_error||''));
+    if(bad||old)L.push({lvl:'bad',t:`O banco <b>${esc(cn.institution||'conectado')}</b> precisa ser reconectado${old&&!bad?' (sem sincronizar há mais de 3 dias)':''}. Refaça a autorização no MeuPluggy e conecte de novo em <b>Contas e cartões</b>. Enquanto isso, os lançamentos novos não chegam.`})}
   // 3) Orçamento perto do limite
   const spend=monthTx().filter(t=>t.type==='expense');
   for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;
