@@ -148,7 +148,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='51';
+const APP_VERSION='52';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -518,13 +518,17 @@ const fixKey=d=>String(d||'').toUpperCase().replace(/PARC(ELA)?\.?\s*\d+\s*\/\s*
 function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=[1,2,3].map(k=>{const d=new Date(now.slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-k);return d.toISOString().slice(0,7)});
   const by={};
   for(const t of history){if(!['normal','donation'].includes(t.movement_kind||'normal'))continue;const m=String(t.occurred_on).slice(0,7);if(m!==cur&&!prevMonths.includes(m))continue;
-    const k=t.type+'|'+fixKey(t.description);if(k.length<6)continue;((by[k]=by[k]||{type:t.type,desc:t.description,months:{}}).months[m]=by[k].months[m]||[]).push(t)}
+    const dm=String(t.description||'').match(/\bDES:?\s+(.+?)\s+\d{1,2}\/\d{2}\b/i),k=t.type+'|'+(dm?'P'+dm[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,14):fixKey(t.description));if(k.length<6)continue;((by[k]=by[k]||{type:t.type,desc:t.description,months:{}}).months[m]=by[k].months[m]||[]).push(t)}
   const out=[],med=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
   for(const o of Object.values(by)){const pm=prevMonths.filter(m=>o.months[m]);if(pm.length<2)continue;
     if(pm.some(m=>o.months[m].length>2))continue;
-    const amt=med(pm.map(m=>o.months[m].reduce((s,t)=>s+Number(t.amount),0)));if(amt<25)continue;
+    const sums=pm.map(m=>o.months[m].reduce((s,t)=>s+Number(t.amount),0)),amt=med(sums);if(amt<25)continue;
+    // Conta fixa de verdade: valor estável e (categoria fixa, parcela, nome típico de conta ou mesmo dia e mesmo valor). Compras esporádicas (mercado, lojas, farmácia, Pix variados) ficam de fora.
+    const first=o.months[pm[0]][0],cat=categories.find(c=>c.id===first.category_id),isFixedCat=cat?.cost_behavior==='fixed',isParc=/parc(ela)?\.?\s*\d+\s*\/\s*\d+/i.test(first.description),nameFix=/conta de|consorc|assinatura|netflix|microsoft|vercel|starlink|tarifa|anuidade|darf|aluguel|seguro|plano|mensalidade|salario|pensao|rendimento|google|youtube|spotify|prime|anthropic/i.test(String(first.description).normalize('NFD').replace(/[\u0300-\u036f]/g,'')),
+      days=pm.map(m=>Number(String(o.months[m][0].occurred_on).slice(8,10))),dspread=Math.max(...days)-Math.min(...days);
+    const tol=(isFixedCat||nameFix)?0.4:0.02,stable=(t0=>t0)(sums.filter(v=>v>=amt*(1-tol)&&v<=amt*(1+tol)).length>=2)||(o.type==='income'&&nameFix);if(!stable)continue;if(!(isFixedCat||isParc||nameFix||dspread<=3))continue;
     const day=med(pm.map(m=>Number(String(o.months[m][0].occurred_on).slice(8,10)))),paid=o.months[cur]||null,sample=o.months[pm[0]][0];
-    out.push({type:o.type,name:sample.description.replace(/\s+/g,' ').trim().slice(0,40),amt,day,paid:paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,card:isCardAcc(sample.account_id)})}
+    out.push({type:o.type,name:sample.description.replace(/\s+/g,' ').trim().slice(0,40),amt:(o.type==='income'&&nameFix&&Math.max(...sums)>amt*1.4)?Math.min(...sums):amt,day,paid:paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,card:isCardAcc(sample.account_id)})}
   return out.sort((a,b)=>a.day-b.day)}
 
 function billPaid(b){return history.some(t=>t.movement_kind==='card_bill'&&t.account_id===b.account_id&&Math.abs(Number(t.amount)-Number(b.total_amount))<0.01&&String(t.occurred_on)>=addDays(b.due_date,-10))}
