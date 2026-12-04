@@ -213,6 +213,20 @@ async function syncFamily(sb, uid, displayName, family) {
           await sb.from('bank_import_review').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
           await sb.from('transactions').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
         }
+        // Fatura a que cada compra do cartão pertence (informada pelo banco): permite conferir fatura por fatura sem depender de datas de corte.
+        const byBill = new Map();
+        for (const t of txs) {
+          const bid = t.creditCardMetadata?.billId;
+          if (bid && seen.has(t.id)) { if (!byBill.has(bid)) byBill.set(bid, []); byBill.get(bid).push(t.id); }
+        }
+        for (const [bid, ids] of byBill) {
+          for (const part of chunk(ids, 100)) {
+            await sb.from('bank_import_review').update({ bill_id: String(bid) }).eq('family_id', family).in('external_transaction_id', part);
+            await sb.from('transactions').update({ bill_id: String(bid) }).eq('family_id', family).in('external_transaction_id', part);
+          }
+        }
+        const billCount = txs.filter((t) => t.creditCardMetadata?.billId).length;
+        if (isCard) details.push(`Compras com fatura informada pelo banco em ${String(a.number ?? a.name ?? '').slice(-8)}: ${billCount} de ${txs.length}`);
         const instCount = txs.filter((t) => instOf(t)).length;
         if (instCount) details.push(`Parcelamentos informados pelo banco em ${String(a.number ?? a.name ?? '').slice(-8)}: ${instCount}`);
 
@@ -271,6 +285,7 @@ async function syncFamily(sb, uid, displayName, family) {
             counterparty: String(t.paymentData?.receiver?.name || t.paymentData?.payer?.name || t.merchant?.name || '').slice(0, 120) || null,
             installment_number: instOf(t)?.[0] ?? null,
             installment_total: instOf(t)?.[1] ?? null,
+            bill_id: t.creditCardMetadata?.billId ? String(t.creditCardMetadata.billId) : null,
             suggested_movement: suggestMovement(`${t.description ?? ''} ${t.descriptionRaw ?? ''} ${t.paymentData?.receiver?.name ?? ''} ${t.paymentData?.payer?.name ?? ''}`, aliasList, isCard, credit),
           };
         });

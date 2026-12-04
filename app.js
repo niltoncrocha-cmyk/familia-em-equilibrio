@@ -150,7 +150,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='58';
+const APP_VERSION='59';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -758,13 +758,22 @@ function peopleHtml(){const m=vmonth(),e=sumsBy(m,99,t=>t.member_user_id||'?'),i
   return `<details class="panel" style="margin:10px 0"><summary><strong>Gastos por pessoa</strong> <small class="muted">quem lançou ou é o responsável</small></summary>${ids.map(id=>{const cats=sumsBy(m,99,t=>t.member_user_id===id?(t.categories?.name||'Sem categoria'):null);delete cats[null];const top=Object.entries(cats).sort((x,y)=>y[1]-x[1]).slice(0,3).map(([k,v])=>esc(k)+' '+money(v)).join(' · ');
     return `<div class="tx-row"><div><strong>${esc(id==='?'?'Sem responsável':memberName(id))}</strong><small>${top||'—'}</small></div><div style="text-align:right"><strong class="negative">${money(e[id]||0)}</strong><br><small class="positive">+ ${money(i[id]||0)}</small></div></div>`}).join('')}</details>`}
 // 4) Conferência: total da fatura do banco x lançamentos da janela [fechamento anterior, fechamento)
-function billsCheckHtml(){const out=[];const byAcc={};for(const b of cardBills){if(!b.closing_date)continue;(byAcc[b.account_id]=byAcc[b.account_id]||[]).push(b)}
-  for(const [id,l] of Object.entries(byAcc)){l.sort((x,y)=>String(x.closing_date).localeCompare(String(y.closing_date)));for(let i=1;i<l.length;i++){const c0=String(l[i-1].closing_date).slice(0,10),c1=String(l[i].closing_date).slice(0,10);if(c1>=localToday())continue;
-    let s=0;const acct=transactions.filter(t=>t.account_id===id);
-    // compra parcelada estornada: o total e as parcelas (marcados como transferência) não entram na fatura
-    const skipSched=new Set();for(const t of acct){if(t.movement_kind!=='transfer'||!(t.installment_total>1))continue;const n=t.installment_total;for(const u of acct)if(u.movement_kind==='transfer'&&!u.installment_total&&u.description===t.description&&Math.abs(Number(u.amount)-Number(t.amount)*n)<0.6)skipSched.add(u.id);skipSched.add(t.id)}
-    for(const t of acct){if(t.movement_kind==='card_bill'||skipSched.has(t.id)||(t.external_transaction_id&&pendIds.has(t.external_transaction_id)))continue;const d=String(t.occurred_on);if(d<c0||d>=c1)continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount)}
-    const bank=Number(l[i].total_amount),diff=bank-s;if(Math.abs(diff)>=0.5)out.push({acc:accName(id),due:String(l[i].due_date).slice(0,10),bank,app:s,diff})}}
+function billsCheckHtml(){const out=[];
+  // Compra parcelada estornada: o total e as parcelas (marcados como transferência) não entram na fatura
+  const skipSched=new Set();const byAcc={};for(const t of transactions)(byAcc[t.account_id]=byAcc[t.account_id]||[]).push(t);
+  for(const acct of Object.values(byAcc)){for(const t of acct){if(t.movement_kind!=='transfer'||!(t.installment_total>1))continue;const n=t.installment_total;for(const u of acct)if(u.movement_kind==='transfer'&&!u.installment_total&&u.description===t.description&&Math.abs(Number(u.amount)-Number(t.amount)*n)<0.6)skipSched.add(u.id);skipSched.add(t.id)}}
+  const today=localToday();
+  for(const b of cardBills){if(!b.closing_date||String(b.closing_date).slice(0,10)>=today)continue;
+    let s=0,n=0;
+    if(transactions.some(t=>t.bill_id&&t.bill_id===b.external_id)){
+      // Conferência exata: soma o que o banco diz pertencer a esta fatura.
+      for(const t of transactions){if(t.bill_id!==b.external_id||t.movement_kind==='card_bill'||skipSched.has(t.id))continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount);n++}
+    }else{
+      // Sem vínculo informado pelo banco: aproximação pelas datas de fechamento.
+      const prev=cardBills.filter(x=>x.account_id===b.account_id&&x.closing_date&&String(x.closing_date)<String(b.closing_date)).map(x=>String(x.closing_date).slice(0,10)).sort().pop();if(!prev)continue;const c1=String(b.closing_date).slice(0,10);
+      for(const t of transactions){if(t.account_id!==b.account_id||t.movement_kind==='card_bill'||skipSched.has(t.id)||(t.external_transaction_id&&pendIds.has(t.external_transaction_id)))continue;const d=String(t.occurred_on);if(d<prev||d>=c1)continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount);n++}
+    }
+    const bank=Number(b.total_amount),diff=bank-s;if(Math.abs(diff)>=0.5)out.push({acc:accName(b.account_id),due:String(b.due_date).slice(0,10),bank,app:s,diff})}
   if(!out.length)return '';out.sort((a,b)=>b.due.localeCompare(a.due));
   return `<details class="panel" style="margin:10px 0"><summary><strong>Conferência das faturas</strong> <small class="muted">${out.length} diferença(s) entre o banco e os lançamentos</small></summary>${out.slice(0,6).map(o=>`<div class="tx-row"><div><strong>${esc(o.acc)}</strong><small>vencimento ${formatDate(o.due)} · banco ${money(o.bank)} · app ${money(o.app)}</small></div><strong class="${o.diff>0?'negative':'positive'}">${o.diff>0?'faltam ':'sobram '}${money(Math.abs(o.diff))}</strong></div>`).join('')}<p class="tiny muted">Diferenças pequenas costumam ser IOF, juros ou estornos lançados em outra data.</p></details>`}
 // 5) Gasto fora do padrão (últimos 10 dias)
