@@ -45,8 +45,9 @@ async function loadAll(){if(!family){renderFamily();return}const [m,c,a,t,b,cn,r
  client.from('investments').select('*').eq('family_id',family).order('balance',{ascending:false})
  ]);for(const r of [m,c,a,t,b])if(r.error)throw r.error;members=m.data||[];categories=c.data||[];accounts=a.data||[];transactions=t.data||[];budgets=b.data||[];connections=cn.error?[]:(cn.data||[]);reviews=rv.error?[]:(rv.data||[]);aliases=al.error?[]:(al.data||[]);history=hs.error?[]:(hs.data||[]);investments=iv.error?[]:(iv.data||[]);renderAll()}
 function loadBills(){if(!client||!family)return;client.from('card_bills').select('*').eq('family_id',family).order('due_date',{ascending:false}).then(r=>{if(r.error)return;cardBills=r.data||[];renderInvestments();renderExtras();client.from('bank_import_review').select('external_transaction_id').eq('family_id',family).eq('bank_status','pending').limit(2000).then(p=>{if(p.error)return;pendIds=new Set((p.data||[]).map(x=>x.external_transaction_id));renderExtras()})})}
-let pendIds=new Set();
-function renderAll(){loadBills();renderMonthPicker();snapshotInvestments();autoSync();renderMonths();renderWealth();renderInvestments();renderAliases();renderDashboard();renderTransactions();renderAccounts();renderBudgets();renderFamily();fillCategories();renderBank();renderExtras();loadGoals();loadFiles()}
+let pendIds=new Set();let dismissed={};
+function loadDismissals(){if(!client||!family)return;client.from('recurring_dismissals').select('rkey,created_at').eq('family_id',family).then(r=>{if(r.error)return;dismissed=Object.fromEntries((r.data||[]).map(x=>[x.rkey,x.created_at]));renderExtras()})}
+function renderAll(){loadBills();loadDismissals();renderMonthPicker();snapshotInvestments();autoSync();renderMonths();renderWealth();renderInvestments();renderAliases();renderDashboard();renderTransactions();renderAccounts();renderBudgets();renderFamily();fillCategories();renderBank();renderExtras();loadGoals();loadFiles()}
 const PM={pix:'Pix',cartao_credito:'Cartão de crédito',cartao_debito:'Cartão de débito',boleto:'Boleto',ted_doc:'TED/DOC',dinheiro:'Dinheiro',outro:'Outro'};
 const KIND={normal:'Despesa ou receita normal',transfer:'Transferência entre contas da família',card_bill:'Pagamento de fatura do cartão',donation:'Doação / oferta (conta como despesa)',investment:'Aplicação / resgate de investimento'};
 const catName=t=>t.categories?.name||((t.movement_kind||'normal')==='donation'?'Doações e ofertas':'Sem categoria');
@@ -150,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='59';
+const APP_VERSION='60';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -522,7 +523,11 @@ function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=
   for(const t of history){if(!['normal','donation'].includes(t.movement_kind||'normal'))continue;const m=String(t.occurred_on).slice(0,7);if(m!==cur&&!prevMonths.includes(m))continue;
     const dm=String(t.description||'').match(/\bDES:?\s+(.+?)\s+\d{1,2}\/\d{2}\b/i),k=t.type+'|'+(dm?'P'+dm[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,14):fixKey(t.description));if(k.length<6)continue;((by[k]=by[k]||{type:t.type,desc:t.description,months:{}}).months[m]=by[k].months[m]||[]).push(t)}
   const out=[],med=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
-  for(const o of Object.values(by)){const pm=prevMonths.filter(m=>o.months[m]);if(pm.length<2)continue;
+  for(const [rk,o] of Object.entries(by)){const pm=prevMonths.filter(m=>o.months[m]);if(pm.length<2)continue;
+    // Última parcela já paga (banco informa 12/12, ou a descrição termina em 12/12): não volta no mês seguinte.
+    {const all=Object.values(o.months).flat().sort((x,y)=>String(y.occurred_on).localeCompare(String(x.occurred_on))),L=all[0];if(L&&String(L.occurred_on).slice(0,7)!==cur){const dm0=/\bDES:|\bPIX\b/i.test(L.description||'');const mm=!dm0&&String(L.description||'').match(/\b(\d{1,2})\s*\/\s*(\d{1,2})\s*$/);if((L.installment_total>1&&L.installment_number>=L.installment_total)||(mm&&Number(mm[2])>1&&Number(mm[1])>=Number(mm[2])))continue}}
+    // Marcada por vocês como "não vai se repetir" (volta a valer se a cobrança aparecer de novo depois da marcação).
+    {const ds=dismissed[rk];if(ds){const back=Object.values(o.months).flat().some(t=>String(t.occurred_on)>ds.slice(0,10));if(!back)continue}}
     if(pm.some(m=>o.months[m].length>2))continue;
     const sums=pm.map(m=>o.months[m].reduce((s,t)=>s+Number(t.amount),0)),amt=med(sums);if(amt<25)continue;
     // Conta fixa de verdade: valor estável e (categoria fixa, parcela, nome típico de conta ou mesmo dia e mesmo valor). Compras esporádicas (mercado, lojas, farmácia, Pix variados) ficam de fora.
@@ -530,7 +535,7 @@ function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=
       days=pm.map(m=>Number(String(o.months[m][0].occurred_on).slice(8,10))),dspread=Math.max(...days)-Math.min(...days);
     const tol=(isFixedCat||nameFix)?0.4:0.02,stable=(t0=>t0)(sums.filter(v=>v>=amt*(1-tol)&&v<=amt*(1+tol)).length>=2)||(o.type==='income'&&nameFix);if(!stable)continue;if(!(isFixedCat||isParc||nameFix||dspread<=3))continue;
     const day=med(pm.map(m=>Number(String(o.months[m][0].occurred_on).slice(8,10)))),paid=o.months[cur]||null,sample=o.months[pm[0]][0];
-    out.push({type:o.type,name:sample.description.replace(/\s+/g,' ').trim().slice(0,40),amt:(o.type==='income'&&nameFix&&Math.max(...sums)>amt*1.4)?Math.min(...sums):amt,day,paid:paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,card:isCardAcc(sample.account_id),catFixed:isFixedCat,isParc})}
+    out.push({key:rk,type:o.type,name:sample.description.replace(/\s+/g,' ').trim().slice(0,40),amt:(o.type==='income'&&nameFix&&Math.max(...sums)>amt*1.4)?Math.min(...sums):amt,day,paid:paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,card:isCardAcc(sample.account_id),catFixed:isFixedCat,isParc})}
   return out.sort((a,b)=>a.day-b.day)}
 
 function billPaid(b){return history.some(t=>t.movement_kind==='card_bill'&&t.account_id===b.account_id&&Math.abs(Number(t.amount)-Number(b.total_amount))<0.01&&String(t.occurred_on)>=addDays(b.due_date,-10))}
@@ -562,7 +567,7 @@ function renderAlerts(){const box=$('alertsBox');if(!box)return;const L=alertsLi
   box.innerHTML=L.length?`<div class="panel" style="margin:10px 0;padding:10px 14px"><strong>Atenção</strong>${L.map(a=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid ${a.lvl==='bad'?'#b3402a':'#c5a45b'}">${a.t}</p>`).join('')}</div>`:''}
 
 function fixedHtml(){const R=detectRecurring();if(!R.length)return '';const mm=localToday().slice(0,7),exp=R.filter(r=>r.type==='expense'),inc=R.filter(r=>r.type==='income');
-  const row=r=>`<div class="tx-row"><div><strong>${esc(r.name)}</strong><small>costuma cair dia ${r.day}${r.card?' · no cartão':''}</small></div><div style="text-align:right"><strong>${money(r.paid??r.amt)}</strong><br><small class="${r.paid!=null?'positive':'muted'}">${r.paid!=null?'✓ já lançado':'ainda não lançado'}</small></div></div>`;
+  const row=r=>`<div class="tx-row"><div><strong>${esc(r.name)}</strong><small>costuma cair dia ${r.day}${r.card?' · no cartão':''}</small></div><div style="text-align:right"><strong>${money(r.paid??r.amt)}</strong><br><small class="${r.paid!=null?'positive':'muted'}">${r.paid!=null?'✓ já lançado':'ainda não lançado'}</small>${r.paid==null?`<br><button class="link" data-dis="${esc(r.key)}" data-nm="${esc(r.name)}" style="font-size:12px;background:none;border:0;color:#b64d43;padding:2px 0;cursor:pointer">não vai se repetir</button>`:''}</div></div>`;
   const pend=exp.filter(r=>r.paid==null),sp=pend.reduce((s,r)=>s+r.amt,0);
   return `<details class="panel" style="margin:10px 0"><summary><strong>Contas fixas do mês</strong> <span class="tiny muted">· ${exp.length-pend.length} de ${exp.length} lançadas${pend.length?' · faltam '+money(sp):''}</span></summary>
     ${exp.map(row).join('')}${inc.length?`<h4 style="margin:12px 0 4px">Entradas que se repetem</h4>${inc.map(row).join('')}`:''}
@@ -851,3 +856,10 @@ document.addEventListener('click',e=>{if(!e.target.closest('#irCsv'))return;cons
 // Abrir direto na tela indicada pelo aviso do celular
 function goParam(){try{const g=new URLSearchParams(location.search).get('go');if(g&&$(g+'Page'))navigate(g)}catch(_){}}
 try{navigator.serviceWorker&&navigator.serviceWorker.addEventListener('message',e=>{const g=e.data&&e.data.go;if(g&&$(g+'Page'))navigate(g)})}catch(_){}
+
+// Tirar da previsão uma conta que não vai se repetir.
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-dis]');if(!b)return;e.preventDefault();const nm=b.dataset.nm||'esta conta';
+  if(!confirm('Tirar "'+nm+'" das contas fixas previstas? Ela volta sozinha se a cobrança aparecer de novo.'))return;b.disabled=true;
+  const r=await client.from('recurring_dismissals').upsert({family_id:family,rkey:b.dataset.dis,name:nm,created_by:session.user.id,created_at:new Date().toISOString()},{onConflict:'family_id,rkey'});
+  if(r.error){toast('Não foi possível salvar: '+r.error.message);b.disabled=false;return}
+  dismissed[b.dataset.dis]=new Date().toISOString();toast('Conta retirada da previsão.');renderExtras()});
