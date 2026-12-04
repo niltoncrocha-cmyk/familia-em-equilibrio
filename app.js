@@ -22,7 +22,7 @@ function showApp(){ $('authView').classList.add('hidden');$('appView').classList
 function openDialog(id){$(id).showModal()}
 function closeDialog(id){$(id).close()}
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeDialog(b.dataset.close)));
-function navigate(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$(page+'Page').classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===page));$('pageTitle').textContent=({dashboard:'Visão geral',transactions:'Lançamentos',cards:'Contas e cartões',budgets:'Orçamentos',insights:'Vilões financeiros',investments:'Investimentos',months:'Meses e comparativo',family:'Família',plan:'Planejamento'})[page]||'Visão geral';if(page==='insights')renderInsights()}
+function navigate(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$(page+'Page').classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===page));$('pageTitle').textContent=({dashboard:'Visão geral',transactions:'Lançamentos',cards:'Contas e cartões',budgets:'Orçamentos',insights:'Vilões financeiros',investments:'Investimentos',months:'Meses e comparativo',evolution:'Evolução do ano',family:'Família',plan:'Planejamento'})[page]||'Visão geral';if(page==='insights')renderInsights();if(page==='evolution')renderEvolution()}
 document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
 document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.goto)));
 $('quickAdd').onclick=$('newTransaction').onclick=()=>{prepareTransactionForm();openDialog('transactionDialog')};$('newAccount').onclick=()=>{prepareMemberSelect('accountOwner');openDialog('accountDialog')};$('newBudget').onclick=()=>{prepareBudgetForm();openDialog('budgetDialog')};$('logoutBtn').onclick=async()=>{if(client)await client.auth.signOut();session=null;showAuth()};
@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='60';
+const APP_VERSION='61';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -863,3 +863,25 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-dis]
   const r=await client.from('recurring_dismissals').upsert({family_id:family,rkey:b.dataset.dis,name:nm,created_by:session.user.id,created_at:new Date().toISOString()},{onConflict:'family_id,rkey'});
   if(r.error){toast('Não foi possível salvar: '+r.error.message);b.disabled=false;return}
   dismissed[b.dataset.dis]=new Date().toISOString();toast('Conta retirada da previsão.');renderExtras()});
+
+// ===== v61: Evolução do ano (receitas x despesas por mês) =====
+function renderEvolution(){try{const box=$('evolutionContent'),sel=$('evoYear');if(!box||!sel)return;
+  const ag=monthAgg(),years=[...new Set(Object.keys(ag).map(k=>k.slice(0,4)).concat([localToday().slice(0,4)]))].sort().reverse();
+  const cur=sel.value&&years.includes(sel.value)?sel.value:years[0];sel.innerHTML=years.map(y=>`<option value="${y}"${y===cur?' selected':''}>${y}</option>`).join('');
+  const MN=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'],rows=MN.map((n,i)=>{const o=ag[cur+'-'+String(i+1).padStart(2,'0')];return{n,has:!!o,inc:o?o.income:0,exp:o?o.expense:0,extra:o?o.extra:0}});
+  const has=rows.filter(r=>r.has),TI=has.reduce((s,r)=>s+r.inc,0),TE=has.reduce((s,r)=>s+r.exp,0);
+  if(!has.length){box.innerHTML='<div class="panel empty-state">Ainda não há lançamentos em '+cur+'.</div>';return}
+  const W=640,H=300,L=44,B=28,T=12,pw=W-L-8,ph=H-B-T,max=Math.max(1,...rows.map(r=>Math.max(r.inc,r.exp))),step=(()=>{const raw=max/4,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p})(),top=step*4,bw=pw/12;
+  const y=v=>T+ph-(v/top)*ph,short=v=>v>=1000?(v/1000).toFixed(v>=10000?0:1).replace('.',',')+'k':String(Math.round(v));
+  let g='';for(let i=0;i<=4;i++){const v=step*i;g+=`<line x1="${L}" x2="${W-8}" y1="${y(v)}" y2="${y(v)}" stroke="#d9d4c7" stroke-width="1"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="10" fill="#6b675c">${short(v)}</text>`}
+  rows.forEach((r,i)=>{const x=L+i*bw,w=bw*0.32;g+=`<text x="${x+bw/2}" y="${H-10}" text-anchor="middle" font-size="10.5" fill="#6b675c">${r.n}</text>`;if(!r.has)return;
+    g+=`<rect x="${x+bw*0.16}" y="${y(r.inc)}" width="${w}" height="${Math.max(0,T+ph-y(r.inc))}" rx="2" fill="#1d5a43"><title>${r.n}: receitas ${money(r.inc)}</title></rect><rect x="${x+bw*0.52}" y="${y(r.exp)}" width="${w}" height="${Math.max(0,T+ph-y(r.exp))}" rx="2" fill="#b64d43"><title>${r.n}: despesas ${money(r.exp)}</title></rect>`});
+  // linha do resultado do mês
+  const pts=rows.map((r,i)=>r.has?[L+i*bw+bw/2,r.inc-r.exp]:null),neg=Math.min(0,...pts.filter(Boolean).map(p=>p[1]));
+  const first=rows.findIndex(r=>r.has),last=rows.length-1-[...rows].reverse().findIndex(r=>r.has);
+  box.innerHTML=`<div class="panel"><div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-bottom:6px"><span><b style="color:#1d5a43">■</b> Receitas</span><span><b style="color:#b64d43">■</b> Despesas</span></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Receitas e despesas por mês em ${cur}" style="display:block">${g}</svg></div>
+    <div class="panel" style="margin-top:12px"><div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between"><div><small class="muted">Receitas no ano</small><br><strong>${money(TI)}</strong></div><div><small class="muted">Despesas no ano</small><br><strong>${money(TE)}</strong></div><div><small class="muted">Resultado</small><br><strong class="${TI-TE>=0?'positive':'negative'}">${money(TI-TE)}</strong></div></div>
+    <p class="tiny muted">Meses de ${MN[first]} a ${MN[last]} (meses sem lançamentos não aparecem). Não conta transferências, aplicações, pagamento de fatura nem gastos marcados como investimento.</p></div>
+    <div class="panel" style="margin-top:12px">${has.map(r=>`<div class="tx-row"><div><strong>${r.n}</strong><small>receitas ${money(r.inc)} · despesas ${money(r.exp)}${r.extra?' · extraordinárias '+money(r.extra):''}</small></div><strong class="${r.inc-r.exp>=0?'positive':'negative'}">${r.inc-r.exp>=0?'+':'−'} ${money(Math.abs(r.inc-r.exp))}</strong></div>`).join('')}</div>`}catch(e){console.warn('evo',e)}}
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')renderEvolution()});
