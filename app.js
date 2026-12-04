@@ -148,7 +148,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='47';
+const APP_VERSION='48';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -638,11 +638,11 @@ function goalsHtml(){const L=goals.filter(g=>g.kind==='goal'),now=localToday();
 function budgetSuggestions(){const cur=localToday().slice(0,7),ag=monthAgg(),ks=Object.keys(ag).filter(k=>k<cur).sort().slice(-3),by={};
   for(const t of history){if(t.type!=='expense'||!['normal'].includes(t.movement_kind||'normal')||!t.category_id||t.is_extraordinary)continue;const k=String(t.occurred_on).slice(0,7);if(!ks.includes(k))continue;by[t.category_id]=(by[t.category_id]||0)+Number(t.amount)}
   const have=new Set(budgets.filter(b=>!b.member_user_id).map(b=>b.category_id)),out=[];
-  for(const [cid,tot] of Object.entries(by)){const avg=tot/ks.length;if(avg<50||have.has(cid))continue;const c=categories.find(x=>x.id===cid),fixed=c?.cost_behavior==='fixed';out.push({cid,name:c?.name||'Categoria',avg,sug:Math.round(avg*(fixed?1:0.92)/10)*10,fixed})}
+  for(const [cid,tot] of Object.entries(by)){const avg=tot/ks.length;if(avg<50||have.has(cid))continue;const c=categories.find(x=>x.id===cid),fixed=c?.cost_behavior==='fixed'||/alugu|consorc|financ|emprest|presta|parcel|seguro|condomin|escola|mensalidade|plano de saude|imposto|iptu|ipva|tarifa/i.test(String(c?.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''));out.push({cid,name:c?.name||'Categoria',avg,sug:fixed?Math.ceil(avg/10)*10:Math.round(avg*0.92/10)*10,fixed})}
   return out.sort((a,b)=>b.avg-a.avg).slice(0,15)}
 function suggestHtml(){const S=budgetSuggestions();if(!S.length)return `<article class="panel"><h3>Orçamento sugerido</h3><p class="muted">Todas as categorias com gasto relevante já têm limite definido.</p></article>`;
-  return `<article class="panel"><h3>Orçamento sugerido</h3><p class="muted">Pela média dos últimos 3 meses (sem gastos extraordinários): contas fixas mantêm o valor e as variáveis ficam 8% menores.</p>
-    ${S.map(s=>`<div class="tx-row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-sug="${s.cid}" data-val="${s.sug}" checked><span><strong>${esc(s.name)}</strong><small style="display:block">média ${money(s.avg)} · ${s.fixed?'fixa':'variável'}</small></span></label><strong>${money(s.sug)}</strong></div>`).join('')}
+  return `<article class="panel"><h3>Orçamento sugerido</h3><p class="muted">Pela média dos últimos 3 meses (sem gastos extraordinários): contas fixas (aluguel, consórcio, seguro, impostos…) mantêm o valor, sem pedir redução, e só as variáveis ficam 8% menores.</p>
+    ${S.map(s=>`<div class="tx-row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-sug="${s.cid}" data-val="${s.sug}" checked><span><strong>${esc(s.name)}</strong><small style="display:block">média ${money(s.avg)} · ${s.fixed?'fixa, não reduz':'variável, meta −8%'}</small></span></label><strong>${money(s.sug)}</strong></div>`).join('')}
     <button class="primary compact" id="sugApply" type="button" style="margin-top:8px">Aplicar selecionados em ${MONTH_FULL(month())}</button></article>`}
 
 function renderPlan(){const b=$('planContent');if(!b)return;try{b.innerHTML=debtsHtml()+simHtml()+reserveHtml()+subsHtml()+goalsHtml()+irHtml()+suggestHtml()}catch(e){console.warn('plan',e);b.innerHTML='<div class="panel empty-state">Não foi possível montar o planejamento agora.</div>'}}
