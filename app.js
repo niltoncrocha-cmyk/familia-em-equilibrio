@@ -148,7 +148,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='46';
+const APP_VERSION='47';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -757,6 +757,7 @@ function billsCheckHtml(){const out=[];const byAcc={};for(const b of cardBills){
 function anomalies(){const L=[],since=addDays(localToday(),-10),by={};
   for(const t of history){if(t.type!=='expense'||!kindOk(t))continue;const k=simKey(t.description);if(k.length<5)continue;(by[k]=by[k]||[]).push(t)}
   for(const [k,l] of Object.entries(by)){const rec=l.filter(t=>String(t.occurred_on)>=since);if(!rec.length)continue;const old=l.filter(t=>String(t.occurred_on)<since).map(t=>Number(t.amount)).sort((a,b)=>a-b);if(old.length<3)continue;
+    if(old[old.length-1]>old[0]*1.5)continue; // valores muito variáveis (mercado, combustível, farmácia): não é possível dizer o que é "normal"
     const med=old[Math.floor(old.length/2)];for(const t of rec){const a=Number(t.amount);if(a>=100&&a>med*3)L.push({lvl:'warn',t:`"${esc(t.description)}" de <b>${money(a)}</b> em ${formatDate(t.occurred_on)} está bem acima do normal (costuma ser ${money(med)}).`})}}
   return L.slice(0,4)}
 function renderNew(){try{let el=$('newBox');if(!el){const x=$('extrasBox');if(!x)return;x.insertAdjacentHTML('afterend','<div id="newBox"></div>');el=$('newBox')}el.innerHTML=forecastHtml()+compareHtml()+peopleHtml()+billsCheckHtml();renderSugBar()}catch(e){console.warn('new',e)}}
