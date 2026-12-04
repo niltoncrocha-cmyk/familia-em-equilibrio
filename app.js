@@ -149,7 +149,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='55';
+const APP_VERSION='56';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -644,7 +644,7 @@ function goalsHtml(){const L=goals.filter(g=>g.kind==='goal'),now=localToday();
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end"><label class="tiny muted">Nome<br><input id="goalName" placeholder="Viagem" style="font-size:16px;padding:8px;width:150px"></label><label class="tiny muted">Valor<br><input id="goalTarget" type="number" inputmode="decimal" style="font-size:16px;padding:8px;width:110px"></label><label class="tiny muted">Prazo<br><input id="goalDate" type="date" style="font-size:16px;padding:8px"></label><button class="primary compact" id="goalNew" type="button">Criar meta</button></div></article>`}
 
 // Valor combinado por mês: o que passar disso é excesso (ex.: ajuda aos pais).
-const CAPS=[[/ajuda financeira aos pais/i,500],[/damas das ac/i,50]];
+const CAPS=[[/ajuda financeira aos pais/i,500],[/damas das ac/i,50],[/mesada.*izadora/i,150]];
 function budgetSuggestions(){const cur=localToday().slice(0,7),ag=monthAgg(),ks=Object.keys(ag).filter(k=>k<cur).sort().slice(-3),by={};
   for(const t of history){if(t.type!=='expense'||!['normal'].includes(t.movement_kind||'normal')||!t.category_id||t.is_extraordinary)continue;const k=String(t.occurred_on).slice(0,7);if(!ks.includes(k))continue;by[t.category_id]=(by[t.category_id]||0)+Number(t.amount)}
   const have=new Set(budgets.filter(b=>!b.member_user_id).map(b=>b.category_id)),out=[];
