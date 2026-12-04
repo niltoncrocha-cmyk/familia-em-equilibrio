@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='62';
+const APP_VERSION='63';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -872,16 +872,18 @@ function renderEvolution(){try{const box=$('evolutionContent'),sel=$('evoYear');
   const has=rows.filter(r=>r.has),TI=has.reduce((s,r)=>s+r.inc,0),TE=has.reduce((s,r)=>s+r.exp,0);
   if(!has.length){box.innerHTML='<div class="panel empty-state">Ainda não há lançamentos em '+cur+'.</div>';return}
   const first=rows.findIndex(r=>r.has),last=rows.length-1-[...rows].reverse().findIndex(r=>r.has);
-  // Barras horizontais: cada mês tem duas linhas paralelas (receitas e despesas).
-  const W=640,L=40,R=84,rowH=40,T=18,H=T+rows.length*rowH+4,pw=W-L-R,max=Math.max(1,...rows.map(r=>Math.max(r.inc,r.exp))),short=v=>v>=1000?(v/1000).toFixed(v>=10000?0:1).replace('.',',')+'k':String(Math.round(v));
-  const step=(()=>{const raw=max/4,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p})(),top=step*4,x=v=>L+(v/top)*pw;
-  let g='';for(let i=0;i<=4;i++){const v=step*i;g+=`<line x1="${x(v)}" x2="${x(v)}" y1="${T-4}" y2="${H-4}" stroke="#e4dfd2" stroke-width="1"/><text x="${x(v)}" y="${T-7}" text-anchor="middle" font-size="10" fill="#6b675c">${short(v)}</text>`}
-  rows.forEach((r,i)=>{const y0=T+i*rowH;g+=`<text x="${L-6}" y="${y0+rowH/2+4}" text-anchor="end" font-size="11" fill="#6b675c">${r.n}</text>`;if(!r.has)return;
-    g+=`<rect x="${L}" y="${y0+5}" width="${Math.max(1,x(r.inc)-L)}" height="12" rx="3" fill="#1d5a43"><title>${r.n}: receitas ${money(r.inc)}</title></rect><text x="${x(r.inc)+5}" y="${y0+15}" font-size="10.5" fill="#1d5a43">${short(r.inc)}</text>`
-     +`<rect x="${L}" y="${y0+20}" width="${Math.max(1,x(r.exp)-L)}" height="12" rx="3" fill="#b64d43"><title>${r.n}: despesas ${money(r.exp)}</title></rect><text x="${x(r.exp)+5}" y="${y0+30}" font-size="10.5" fill="#b64d43">${short(r.exp)}</text>`});
-  box.innerHTML=`<div class="panel"><div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-bottom:6px"><span><b style="color:#1d5a43">■</b> Receitas</span><span><b style="color:#b64d43">■</b> Despesas</span></div>
-    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Receitas e despesas por mês em ${cur}" style="display:block">${g}</svg></div>
-    <div class="panel" style="margin-top:12px"><div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between"><div><small class="muted">Receitas no ano</small><br><strong>${money(TI)}</strong></div><div><small class="muted">Despesas no ano</small><br><strong>${money(TE)}</strong></div><div><small class="muted">Resultado</small><br><strong class="${TI-TE>=0?'positive':'negative'}">${money(TI-TE)}</strong></div></div>
+  // Gráfico de linhas: Entradas (azul) x Saídas (laranja), um ponto por mês.
+  const FM=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const W=640,H=330,L=78,R=14,T=40,B=78,pw=W-L-R,ph=H-T-B,max=Math.max(1,...rows.map(r=>Math.max(r.inc,r.exp)));
+  const step=(()=>{const raw=max/5,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;return(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p})(),top=Math.ceil(max/step)*step,n=Math.round(top/step);
+  const px=i=>L+pw*(i+0.5)/12,py=v=>T+ph-(v/top)*ph,brl=v=>'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  let g='';for(let k=0;k<=n;k++){const v=step*k;g+=`<line x1="${L}" x2="${W-R}" y1="${py(v)}" y2="${py(v)}" stroke="#e4dfd2" stroke-width="1"/><text x="${L-8}" y="${py(v)+4}" text-anchor="end" font-size="11" fill="#6b675c">${brl(v)}</text>`}
+  rows.forEach((r,i)=>{g+=`<text transform="translate(${px(i)+4},${T+ph+14}) rotate(-35)" text-anchor="end" font-size="11" fill="#6b675c">${FM[i]}</text>`});
+  const line=(key,col)=>{let d='',pen=false,dots='';rows.forEach((r,i)=>{if(!r.has){pen=false;return}d+=(pen?'L':'M')+px(i).toFixed(1)+' '+py(r[key]).toFixed(1)+' ';pen=true;dots+=`<circle cx="${px(i).toFixed(1)}" cy="${py(r[key]).toFixed(1)}" r="3.5" fill="${col}"><title>${FM[i]}: ${brl(r[key])}</title></circle>`});return `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>${dots}`};
+  g+=line('inc','#3b64c4')+line('exp','#e8742a');
+  g+=`<text x="${W/2}" y="22" text-anchor="middle" font-size="15" fill="#3a372f">Entradas x Saídas · ${cur}</text><g transform="translate(${W/2-70},${H-14})"><line x1="0" x2="22" y1="-4" y2="-4" stroke="#3b64c4" stroke-width="2.5"/><text x="28" y="0" font-size="11.5" fill="#3a372f">Entradas</text><line x1="92" x2="114" y1="-4" y2="-4" stroke="#e8742a" stroke-width="2.5"/><text x="120" y="0" font-size="11.5" fill="#3a372f">Saídas</text></g>`;
+  box.innerHTML=`<div class="panel"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Entradas e saídas por mês em ${cur}" style="display:block">${g}</svg></div>
+    <div class="panel" style="margin-top:12px"><div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between"><div><small class="muted">Entradas no ano</small><br><strong>${money(TI)}</strong></div><div><small class="muted">Saídas no ano</small><br><strong>${money(TE)}</strong></div><div><small class="muted">Resultado</small><br><strong class="${TI-TE>=0?'positive':'negative'}">${money(TI-TE)}</strong></div></div>
     <p class="tiny muted">Meses de ${MN[first]} a ${MN[last]} (meses sem lançamentos não aparecem). Não conta transferências, aplicações, pagamento de fatura nem gastos marcados como investimento.</p></div>
-    <div class="panel" style="margin-top:12px">${has.map(r=>`<div class="tx-row"><div><strong>${r.n}</strong><small>receitas ${money(r.inc)} · despesas ${money(r.exp)}${r.extra?' · extraordinárias '+money(r.extra):''}</small></div><strong class="${r.inc-r.exp>=0?'positive':'negative'}">${r.inc-r.exp>=0?'+':'−'} ${money(Math.abs(r.inc-r.exp))}</strong></div>`).join('')}</div>`}catch(e){console.warn('evo',e)}}
+    <div class="panel" style="margin-top:12px">${has.map(r=>`<div class="tx-row"><div><strong>${r.n}</strong><small>entradas ${money(r.inc)} · saídas ${money(r.exp)}${r.extra?' · extraordinárias '+money(r.extra):''}</small></div><strong class="${r.inc-r.exp>=0?'positive':'negative'}">${r.inc-r.exp>=0?'+':'−'} ${money(Math.abs(r.inc-r.exp))}</strong></div>`).join('')}</div>`}catch(e){console.warn('evo',e)}}
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')renderEvolution()});
