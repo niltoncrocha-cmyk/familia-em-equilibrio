@@ -21,6 +21,13 @@ const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, 
 const norm = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // Forma de pagamento deduzida dos dados do banco (Pix, TED/DOC, boleto, débito, cartão de crédito).
+// Número da parcela e total, quando o banco informa (compra parcelada no cartão).
+function instOf(t) {
+  const m = t.creditCardMetadata ?? {};
+  const n = Number(m.installmentNumber), tot = Number(m.totalInstallments);
+  return n >= 1 && tot > 1 && n <= tot && tot <= 99 ? [n, tot] : null;
+}
+
 function payMethod(t, isCard) {
   if (isCard) return 'cartao_credito';
   const raw = norm([t.paymentData?.paymentMethod, t.operationType, t.description, t.descriptionRaw].join(' '));
@@ -184,6 +191,16 @@ async function syncFamily(sb, uid, displayName, family) {
         const isCard = a.type === 'CREDIT';
         const accId = idOf.get(a.id) ?? null;
 
+        // Parcelas informadas pelo banco (compras parceladas): guarda também nos lançamentos e na fila que já existem.
+        for (const t of txs) {
+          const ins = instOf(t);
+          if (!ins || !seen.has(t.id)) continue;
+          await sb.from('bank_import_review').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
+          await sb.from('transactions').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
+        }
+        const instCount = txs.filter((t) => instOf(t)).length;
+        if (instCount) details.push(`Parcelamentos informados pelo banco em ${String(a.number ?? a.name ?? '').slice(-8)}: ${instCount}`);
+
         // Cartão: compras que eram pendentes e agora foram confirmadas pelo banco (mesmo id ou id novo) viram "confirmadas" sem duplicar.
         let candidates = [];
         if (isCard && accId) {
@@ -237,6 +254,8 @@ async function syncFamily(sb, uid, displayName, family) {
             suggested_type: isCard ? (credit ? null : 'expense') : (credit ? 'income' : 'expense'),
             payment_method: payMethod(t, isCard),
             counterparty: String(t.paymentData?.receiver?.name || t.paymentData?.payer?.name || t.merchant?.name || '').slice(0, 120) || null,
+            installment_number: instOf(t)?.[0] ?? null,
+            installment_total: instOf(t)?.[1] ?? null,
             suggested_movement: suggestMovement(`${t.description ?? ''} ${t.descriptionRaw ?? ''} ${t.paymentData?.receiver?.name ?? ''} ${t.paymentData?.payer?.name ?? ''}`, aliasList, isCard, credit),
           };
         });
