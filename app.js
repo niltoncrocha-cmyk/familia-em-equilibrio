@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='63';
+const APP_VERSION='64';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -719,11 +719,12 @@ document.addEventListener('click',async e=>{
 // ===== Avisos no celular (Web Push) =====
 const VAPID_PUB='BKEOcEXSSBRAPlAf54f6c9aty6ZSKgM7FSJNMGF7AfbbYZdRmgBpLT8lBAkZBKvQfwF1LWUcrBda5RSPxY-2f6U';
 const b64ToU8=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from([...b].map(c=>c.charCodeAt(0)))};
-function pushState(){const el=$('pushInfo');if(!el)return;if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){el.textContent='Este navegador não oferece avisos no celular. No Android use o Chrome e instale o app na tela inicial.';return}
+function pushState(){const el=$('pushInfo');if(!el)return;if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){{const ua=navigator.userAgent,nav=/FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)|Version\/[\d.]+ Chrome/i.test(ua)?'um navegador interno de outro app (WhatsApp, Instagram, Gmail…)':/SamsungBrowser/i.test(ua)?'o Samsung Internet':/Firefox/i.test(ua)?'o Firefox':/EdgA|Edg\//.test(ua)?'o Edge':/OPR\//.test(ua)?'o Opera':/Brave/i.test(ua)?'o Brave':/Chrome/i.test(ua)?'o Chrome':'este navegador',falt=[!('serviceWorker'in navigator)&&'serviceWorker',!('PushManager'in window)&&'PushManager',!('Notification'in window)&&'Notification'].filter(Boolean).join(', ');
+  el.textContent='Não foi possível ligar os avisos: você está em '+nav+' (falta: '+falt+'). Abra o endereço do app direto no Chrome (digite ou copie o link, sem abrir por dentro de outro app), instale em "Adicionar à tela inicial" e tente de novo.';return}}
   el.textContent=Notification.permission==='granted'?'Avisos ligados neste aparelho (faturas perto do vencimento e resumo mensal, por volta das 07h).':Notification.permission==='denied'?'Os avisos estão bloqueados nas configurações do navegador para este site.':'Avisos desligados neste aparelho.'}
 document.addEventListener('DOMContentLoaded',pushState);
 document.addEventListener('click',async e=>{
-  if(e.target.closest('#pushOn')){try{if(!('serviceWorker'in navigator)||!('PushManager'in window))return toast('Este navegador não oferece avisos.');
+  if(e.target.closest('#pushOn')){try{if(!('serviceWorker'in navigator)||!('PushManager'in window))return toast('Este navegador não oferece avisos. Abra o app direto no Chrome e instale na tela inicial.');
       const perm=await Notification.requestPermission();if(perm!=='granted'){pushState();return toast('Permissão negada. Libere nas configurações do navegador.')}
       const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToU8(VAPID_PUB)});
       const j=sub.toJSON(),r=await client.from('push_subscriptions').insert({family_id:family,user_id:session.user.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth});
