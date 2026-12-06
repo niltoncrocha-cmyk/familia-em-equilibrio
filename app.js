@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='66';
+const APP_VERSION='67';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -927,10 +927,12 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')rend
     const tx=await client.from('transactions').insert({family_id:family,type:'expense',amount:total,description:'NF '+store,category_id:(cat&&cat!=='__new__')?cat:null,occurred_on:date,member_user_id:session.user.id,account_id:acc,cost_behavior:category?.cost_behavior||'variable',source:'receipt_ai',movement_kind:'normal',payment_method:({credito:'cartao_credito',debito:'cartao_debito',pix:'pix',dinheiro:'dinheiro',voucher:'voucher'})[pay]||'outro',receipt_id:rec.data.id,awaiting_bank:waits,created_by:session.user.id}).select('id').single();if(tx.error)throw tx.error;
     let linked=false;if(waits){const l=await client.rpc('link_receipt_tx',{p_tx:tx.data.id});linked=!l.error&&l.data===true}
     d.close();await loadAll();toast(linked?'Nota lançada e já ligada à compra do banco.':waits?'Nota lançada. Aguardando o banco enviar a compra.':'Nota lançada.')}
-  document.addEventListener('click',e=>{if(!e.target.closest('#readReceiptBtn'))return;let inp=document.getElementById('rcFile');if(!inp){inp=document.createElement('input');inp.type='file';inp.id='rcFile';inp.accept='image/*';inp.hidden=true;document.body.appendChild(inp);
-    inp.onchange=async()=>{const f=inp.files&&inp.files[0];inp.value='';if(!f)return;toast('Lendo a nota… pode levar uns segundos.');
-      try{const image=await shrink(f);const{data,error}=await client.functions.invoke('read-receipt',{body:{image,media_type:'image/jpeg'}});
-        if(error){let msg=error.message;try{const j=await error.context.json();msg=j.error||msg}catch(_){}throw new Error(msg)}
-        if(data&&data.error)throw new Error(data.error);rc=data;show()}catch(err){toast('Não consegui ler a nota: '+(err.message||err))}}}
-    inp.click()});
+  // Tenta ler o QR code / código de barras da foto (Chrome do Android) para pegar a chave de acesso de 44 dígitos.
+  async function scanKey(file){try{if(!('BarcodeDetector'in window))return null;const bmp=await createImageBitmap(file);const det=new BarcodeDetector({formats:['qr_code','code_128','itf']});const r=await det.detect(bmp);for(const b of r){const m=String(b.rawValue||'').match(/\d{44}/)||String(b.rawValue||'').replace(/\D/g,'').match(/\d{44}/);if(m)return m[0]}}catch(_){}return null}
+  async function handle(f){toast('Lendo a nota… pode levar uns segundos.');
+    try{const [image,qrKey]=await Promise.all([shrink(f),scanKey(f)]);const{data,error}=await client.functions.invoke('read-receipt',{body:{image,media_type:'image/jpeg'}});
+      if(error){let msg=error.message;try{const j=await error.context.json();msg=j.error||msg}catch(_){}throw new Error(msg)}
+      if(data&&data.error)throw new Error(data.error);if(qrKey)data.access_key=qrKey;rc=data;show()}catch(err){toast('Não consegui ler a nota: '+(err.message||err))}}
+  function pick(id,camera){let inp=document.getElementById(id);if(!inp){inp=document.createElement('input');inp.type='file';inp.id=id;inp.accept='image/*';if(camera)inp.setAttribute('capture','environment');inp.hidden=true;document.body.appendChild(inp);inp.onchange=()=>{const f=inp.files&&inp.files[0];inp.value='';if(f)handle(f)}}inp.click()}
+  document.addEventListener('click',e=>{if(e.target.closest('#readReceiptBtn'))pick('rcFileCam',true);else if(e.target.closest('#readReceiptGal'))pick('rcFileGal',false)});
 })();
