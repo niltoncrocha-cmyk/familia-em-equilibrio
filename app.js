@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='91';
+const APP_VERSION='92';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -909,7 +909,7 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')rend
   const mon=v=>money(Number(v)||0);
   function show(){const d=dlg(),r=rc,accs=accounts.filter(a=>a.account_type==='credit_card'||a.account_type==='bank_account');
     const guess=categories.find(c=>c.kind==='expense'&&/mercado|supermerc|aliment/i.test(c.name));
-    const gset=new Set((r.items||[]).map(i=>groupOf(i.description)));const keepM=6;
+    const keepFor=cid=>{const n=String((categories.find(c=>c.id===cid)||{}).name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();if(/consulta|exame|saude|plano de saude|psic/.test(n))return 999;if(/^supermercado|combustivel|alimentacao|farmacia|padaria|restaurante|pedagio/.test(n))return 0;return 6};const keepM=keepFor(guess?.id);
     d.innerHTML=`<form method="dialog" id="rcForm"><div class="rc-head modal-head" style="margin-bottom:8px"><div><p class="eyebrow">NOTA FISCAL</p><h2 style="font-size:20px">Conferir leitura</h2></div><button type="button" class="close" id="rcClose" aria-label="Fechar">×</button></div>
       <div class="rc-body">
       <label>Loja<input id="rcStore" value="${esc(r.store||'')}"></label>
@@ -919,11 +919,12 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')rend
       <p class="tiny ${r.matches?'positive':'negative'}" style="margin:6px 0">${r.matches?'✓ A soma dos itens ('+mon(r.items_sum)+') confere com o valor pago.':'⚠ A soma dos itens ('+mon(r.items_sum)+') não confere com o valor pago. Confira os itens ou o total.'}</p>
       ${r.items.length?'':'<p class="tiny negative">Não apareceram itens. Se a foto pegou só o rodapé (QR code), toque em “Outra foto da mesma nota” e fotografe a parte de cima, com a lista de produtos.</p>'}
       <div class="rc-items">${r.items.map(i=>`<div class="tx-row"><div><strong style="font-size:13px">${esc(i.description)}</strong><small>${i.quantity??''} ${esc(i.unit||'')} × ${i.unit_price!=null?mon(i.unit_price):'?'}${i.discount?' · desconto '+mon(i.discount):''}</small></div><strong>${mon(i.total)}</strong></div>`).join('')||'<div class="empty-state">Nenhum item lido.</div>'}</div>
-      <label>Guardar a foto da nota por<select id="rcKeep"><option value="0"${keepM===0?' selected':''}>Não guardar a foto</option><option value="6"${keepM===6?' selected':''}>6 meses (compras comuns)</option><option value="12"${keepM===12?' selected':''}>12 meses (garantia)</option><option value="18"${keepM===18?' selected':''}>18 meses (eletrônicos e móveis)</option><option value="999"${keepM===999?' selected':''}>Sem prazo</option></select></label><p class="tiny muted" id="rcHint"></p></div>
+      <label>Guardar a foto da nota por<select id="rcKeep"><option value="0"${keepM===0?' selected':''}>Não guardar a foto (os itens ficam no app)</option><option value="6"${keepM===6?' selected':''}>6 meses (compras comuns)</option><option value="12"${keepM===12?' selected':''}>12 meses (garantia)</option><option value="18"${keepM===18?' selected':''}>18 meses (eletrônicos e móveis)</option><option value="999"${keepM===999?' selected':''}>Sem prazo</option></select></label><p class="tiny muted" id="rcHint"></p></div>
       <div class="rc-foot"><button class="primary" type="button" id="rcSave">Salvar lançamento</button><button class="secondary" type="button" id="rcMore">＋ Outra foto</button><button class="secondary" type="button" id="rcCancel">Cancelar</button></div></form>`;
     const hint=()=>{const p=d.querySelector('#rcPay').value;d.querySelector('#rcHint').textContent=['credito','debito','pix'].includes(p)?'Fica como "aguardando banco" e se junta sozinho quando o banco enviar a compra (mesmo valor, até 5 dias de diferença).':'Esta forma de pagamento não passa pelo banco sincronizado: o lançamento fica confirmado pela própria nota.'};
     d.querySelector('#rcPay').onchange=hint;hint();
     const close=()=>d.close();d.querySelector('#rcClose').onclick=close;d.querySelector('#rcCancel').onclick=close;
+    {const ks=d.querySelector('#rcKeep'),cs=d.querySelector('#rcCat');let touched=false;ks.addEventListener('change',()=>{touched=true});cs.addEventListener('change',()=>{if(!touched){ks.value=String(keepFor(cs.value))}})}
     d.querySelector('#rcSave').onclick=async()=>{const b=d.querySelector('#rcSave');b.disabled=true;try{await save(d)}catch(e){toast('Não foi possível salvar: '+(e.message||e));b.disabled=false}};
     d.showModal()}
   async function save(d){const total=Number(d.querySelector('#rcTotal').value),store=d.querySelector('#rcStore').value.trim()||'Compra',date=d.querySelector('#rcDate').value||localToday(),pay=d.querySelector('#rcPay').value,acc=d.querySelector('#rcAcc').value||null,cat=d.querySelector('#rcCat').value;
