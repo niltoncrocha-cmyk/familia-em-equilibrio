@@ -57,3 +57,28 @@
 #receiptDialog input,#receiptDialog select{width:100%;min-width:0;box-sizing:border-box}
 #receiptDialog .rc-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 @media(max-width:420px){#receiptDialog .rc-grid{grid-template-columns:1fr}}
+
+/* Adaptação geral ao celular: nada passa da largura da tela; botões quebram em linhas */
+html,body{max-width:100%;overflow-x:hidden}
+.main{min-width:0}
+.button-row{flex-wrap:wrap}
+.button-row>button,.button-row>select,.button-row>input{min-width:0}
+.section-head>*,.panel-heading>*,.topbar>*{min-width:0}
+.panel,.account-card,.budget-item{max-width:100%}
+.table-wrap{max-width:100%;overflow-x:auto}
+@media(max-width:760px){
+  .section-head{flex-direction:column;align-items:stretch;gap:10px}
+  .section-head .button-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .section-head .button-row>button{width:100%;padding:11px 8px;font-size:13px}
+  .section-head .button-row>button.primary{grid-column:1/-1}
+  .section-head>button.primary,.section-head>select{width:100%}
+  .panel-heading{flex-direction:column;align-items:stretch}
+  .button-row>button,.button-row>select{flex:1 1 140px}
+  .topbar{gap:8px;flex-wrap:wrap}
+  .top-actions{gap:8px;flex-wrap:wrap}
+  .top-actions .compact{padding:9px 12px}
+  .panel{padding:15px}
+  .filters{flex-direction:column}
+  .filters>*{width:100%}
+  .data-table{font-size:11px}
+}
