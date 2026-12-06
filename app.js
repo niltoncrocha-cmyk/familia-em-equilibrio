@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='86';
+const APP_VERSION='87';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -387,7 +387,7 @@ function yieldCalc(){const by={};for(const s of snaps)(by[s.external_id]=by[s.ex
   for(const [id,list] of Object.entries(by)){const iv=[];for(let i=1;i<list.length;i++){const p=list[i-1],c=list[i],pp=p.balance/p.quantity,cp=c.balance/c.quantity;
       iv.push({to:c.ref_date,from:p.ref_date,base:p.quantity*pp,gain:p.quantity*(cp-pp),days:Math.max(1,Math.round((new Date(c.ref_date)-new Date(p.ref_date))/864e5))})}
     const inv=investments.find(x=>x.external_id===id);if(!inv||!(Number(inv.balance)>0))continue;
-    const agg=f=>{const l=iv.filter(f),g=l.reduce((s,x)=>s+x.gain,0),b=l.reduce((s,x)=>s+x.base,0);return l.length?{gain:g,pct:b?g/b*100:0}:null};
+    const agg=f=>{const l=iv.filter(f),g=l.reduce((s,x)=>s+x.gain,0),b=l.reduce((s,x)=>s+x.base,0);return l.length?{gain:g,pct:b?g/(b/l.length)*100:0}:null};
     res.push({name:inv.name,balance:Number(inv.balance),n:list.length,last:iv.length?iv[iv.length-1]:null,month:agg(x=>x.to.slice(0,7)===mk),d30:agg(x=>x.to>=d30),all:agg(()=>true),first:list[0]?.ref_date})}
   return res}
 function yieldHtml(){const r=yieldCalc(),pc=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%',cell=x=>x?`<span class="${x.gain>=0?'positive':'negative'}">${x.gain>=0?'+':'−'} ${money(Math.abs(x.gain))}</span><br><small class="muted">${pc(x.pct)}</small>`:'—';
