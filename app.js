@@ -48,7 +48,7 @@ function loadBills(){if(!client||!family)return;client.from('card_bills').select
 let pendIds=new Set();let dismissed={};
 function loadDismissals(){if(!client||!family)return;client.from('recurring_dismissals').select('rkey,created_at').eq('family_id',family).then(r=>{if(r.error)return;dismissed=Object.fromEntries((r.data||[]).map(x=>[x.rkey,x.created_at]));renderExtras()})}
 function renderAll(){loadBills();loadDismissals();renderMonthPicker();snapshotInvestments();autoSync();renderMonths();renderWealth();renderInvestments();renderAliases();renderDashboard();renderTransactions();renderAccounts();renderBudgets();renderFamily();fillCategories();renderBank();renderExtras();loadGoals();loadFiles()}
-const PM={pix:'Pix',cartao_credito:'Cartão de crédito',cartao_debito:'Cartão de débito',boleto:'Boleto',ted_doc:'TED/DOC',dinheiro:'Dinheiro',outro:'Outro'};
+const PM={pix:'Pix',cartao_credito:'Cartão de crédito',cartao_debito:'Cartão de débito',boleto:'Boleto',ted_doc:'TED/DOC',dinheiro:'Dinheiro',voucher:'Vale-alimentação (VR)',outro:'Outro'};
 const KIND={normal:'Despesa ou receita normal',transfer:'Transferência entre contas da família',card_bill:'Pagamento de fatura do cartão',donation:'Doação / oferta (conta como despesa)',investment:'Aplicação / resgate de investimento'};
 const catName=t=>t.categories?.name||((t.movement_kind||'normal')==='donation'?'Doações e ofertas':'Sem categoria');
 // Entram em receitas, despesas, orçamento e vilões: movimentos normais e doações. Transferências entre contas da família e pagamentos de fatura ficam à parte.
@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='65';
+const APP_VERSION='66';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -597,7 +597,13 @@ function summaryHtml(){const ag=monthAgg(),now=localToday(),d=new Date(now.slice
     <h4 style="margin:10px 0 4px">Maiores categorias</h4>${cats.map(([n,v])=>`<div class="tx-row"><div><strong>${esc(n)}</strong></div><strong>${money(v)}</strong></div>`).join('')}
     <h4 style="margin:10px 0 4px">Maiores gastos</h4>${top.map(t=>`<div class="tx-row"><div><strong>${esc(t.description)}</strong><small>${formatDate(t.occurred_on)}</small></div><strong>${money(t.amount)}</strong></div>`).join('')}</details>`}
 
-function renderExtras(){try{renderAlerts();const b=$('extrasBox');if(b)b.innerHTML=summaryHtml()+cashHtml()+fixedHtml();renderNew()}catch(e){console.warn('extras',e)}}
+// Gastos pagos em dinheiro ou VR no mês: já contam nas despesas e nas categorias; aqui só aparecem separados para dar visibilidade.
+function cashVrHtml(){const L=monthTx().filter(t=>t.type==='expense'&&(t.payment_method==='dinheiro'||t.payment_method==='voucher'));if(!L.length)return '';
+  const sum=k=>L.filter(t=>t.payment_method===k).reduce((s,t)=>s+Number(t.amount),0),din=sum('dinheiro'),vr=sum('voucher'),tot=din+vr;
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Pago em dinheiro e VR</strong> <span class="tiny muted">· ${money(tot)} no mês${din?' · dinheiro '+money(din):''}${vr?' · VR '+money(vr):''}</span></summary>
+    ${L.sort((a,b)=>String(b.occurred_on).localeCompare(String(a.occurred_on))).slice(0,12).map(t=>`<div class="tx-row"><div><strong>${esc(t.description)}</strong><small>${esc(t.categories?.name||'Sem categoria')} · ${formatDate(t.occurred_on)} · ${t.payment_method==='voucher'?'VR':'dinheiro'}</small></div><strong class="negative">− ${money(t.amount)}</strong></div>`).join('')}
+    <p class="tiny muted">Estes valores já estão incluídos nas despesas, nas categorias e no orçamento do mês. Aqui aparecem separados só para você saber quanto foi pago assim.</p></details>`}
+function renderExtras(){try{renderAlerts();const b=$('extrasBox');if(b)b.innerHTML=summaryHtml()+cashHtml()+fixedHtml()+cashVrHtml();renderNew()}catch(e){console.warn('extras',e)}}
 
 // Exporta todos os lançamentos (planilha que abre no Excel/Google Planilhas).
 document.addEventListener('click',e=>{if(!e.target.closest('#exportCsv'))return;
@@ -918,7 +924,7 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')rend
     const category=categories.find(c=>c.id===cat),waits=['credito','debito','pix'].includes(pay);
     const rec=await client.from('shop_receipts').insert({family_id:family,store,receipt_date:date,total,discount:rc.discount_total||0,payment:pay,access_key:rc.access_key||null,created_by:session.user.id}).select('id').single();if(rec.error)throw rec.error;
     if(rc.items.length){const ri=await client.from('shop_receipt_items').insert(rc.items.map(i=>({receipt_id:rec.data.id,family_id:family,code:i.code,description:i.description,quantity:i.quantity,unit:i.unit,unit_price:i.unit_price,discount:i.discount||0,total:i.total,receipt_date:date,store})));if(ri.error)throw ri.error}
-    const tx=await client.from('transactions').insert({family_id:family,type:'expense',amount:total,description:'NF '+store,category_id:(cat&&cat!=='__new__')?cat:null,occurred_on:date,member_user_id:session.user.id,account_id:acc,cost_behavior:category?.cost_behavior||'variable',source:'receipt_ai',movement_kind:'normal',payment_method:({credito:'cartao_credito',debito:'cartao_debito',pix:'pix',dinheiro:'dinheiro'})[pay]||'outro',receipt_id:rec.data.id,awaiting_bank:waits,created_by:session.user.id}).select('id').single();if(tx.error)throw tx.error;
+    const tx=await client.from('transactions').insert({family_id:family,type:'expense',amount:total,description:'NF '+store,category_id:(cat&&cat!=='__new__')?cat:null,occurred_on:date,member_user_id:session.user.id,account_id:acc,cost_behavior:category?.cost_behavior||'variable',source:'receipt_ai',movement_kind:'normal',payment_method:({credito:'cartao_credito',debito:'cartao_debito',pix:'pix',dinheiro:'dinheiro',voucher:'voucher'})[pay]||'outro',receipt_id:rec.data.id,awaiting_bank:waits,created_by:session.user.id}).select('id').single();if(tx.error)throw tx.error;
     let linked=false;if(waits){const l=await client.rpc('link_receipt_tx',{p_tx:tx.data.id});linked=!l.error&&l.data===true}
     d.close();await loadAll();toast(linked?'Nota lançada e já ligada à compra do banco.':waits?'Nota lançada. Aguardando o banco enviar a compra.':'Nota lançada.')}
   document.addEventListener('click',e=>{if(!e.target.closest('#readReceiptBtn'))return;let inp=document.getElementById('rcFile');if(!inp){inp=document.createElement('input');inp.type='file';inp.id='rcFile';inp.accept='image/*';inp.hidden=true;document.body.appendChild(inp);
