@@ -60,6 +60,25 @@ Deno.serve(async (req) => {
       }
       if (lines.length) msgs.push({ title: 'Orçamento do mês', body: lines.join('\n'), tag: 'orcamento', go: 'budgets', actions: [{ action: 'budgets', title: 'Ver orçamentos' }, { action: 'transactions', title: 'Lançamentos' }] });
     }
+    // Resumo semanal (domingo): gasto dos últimos 7 dias, maiores categorias, notas lidas e faturas da próxima semana.
+    if (new Date(today + 'T12:00:00Z').getUTCDay() === 0) {
+      const { data: wtx } = await admin.from('transactions').select('category_id,amount,occurred_on,receipt_id').eq('family_id', family).eq('type', 'expense').in('movement_kind', ['normal', 'donation']).gte('occurred_on', addDays(today, -13)).lte('occurred_on', today);
+      const cut = addDays(today, -6);
+      const cur = (wtx ?? []).filter((t) => t.occurred_on >= cut), prev = (wtx ?? []).filter((t) => t.occurred_on < cut);
+      const sum = (l) => l.reduce((s, t) => s + Number(t.amount), 0);
+      if (cur.length) {
+        const { data: cats } = await admin.from('categories').select('id,name').eq('family_id', family);
+        const cn = new Map((cats ?? []).map((c) => [c.id, c.name]));
+        const by = new Map(); for (const t of cur) by.set(t.category_id, (by.get(t.category_id) ?? 0) + Number(t.amount));
+        const top = [...by.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([id, v]) => `${cn.get(id) ?? 'Sem categoria'} ${money(v)}`).join(', ');
+        const a1 = sum(cur), b1 = sum(prev), diff = b1 > 0 ? Math.round((a1 - b1) / b1 * 100) : null;
+        const { data: nb } = await admin.from('card_bills').select('account_id,due_date,total_amount').eq('family_id', family).gte('due_date', addDays(today, 1)).lte('due_date', addDays(today, 7)).gt('total_amount', 0);
+        let body = `Gasto da semana: ${money(a1)}${diff === null ? '' : ` (${diff >= 0 ? '+' : ''}${diff}% sobre a semana anterior)`}.\nMaiores: ${top}.`;
+        const nn = cur.filter((t) => t.receipt_id).length; if (nn) body += `\n${nn} compra(s) com nota lida.`;
+        if (nb?.length) body += `\nFaturas na próxima semana: ${nb.map((b) => br(b.due_date) + ' ' + money(b.total_amount)).join(', ')}.`;
+        msgs.push({ title: 'Resumo da semana', body, tag: 'semana', go: 'months' });
+      }
+    }
     if (today.slice(8, 10) === '01') msgs.push({ title: 'Resumo do mês anterior pronto', body: 'Abra o app para ver quanto a família gastou e se a meta de 20% foi atingida.', tag: 'resumo', go: 'months', actions: [{ action: 'months', title: 'Ver meses' }, { action: 'plan', title: 'Planejamento' }] });
     report.push({ family, assinaturas: list.length, avisos: msgs.length });
     for (const m of msgs) for (const s of list) {
