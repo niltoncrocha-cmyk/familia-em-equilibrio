@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='88';
+const APP_VERSION='89';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1059,7 +1059,7 @@ async function renderAdjust(){const box=$('adjustContent');if(!box)return;const 
   const seen=new Set(),pur=[];for(const r of pr.data||[]){const k=r.description+'|'+r.installment_total+'|'+r.account_id;if(seen.has(k))continue;seen.add(k);if(r.installment_number<r.installment_total)pur.push({amt:Number(r.amount),left:r.installment_total-r.installment_number})}
   const parcMes=pur.reduce((s,x)=>s+x.amt,0),parcSaldo=pur.reduce((s,x)=>s+x.amt*x.left,0);
   const inv0=investments.reduce((s,i)=>s+(Number(i.balance)||0),0),bills0=openBills().reduce((s,b)=>s+Number(b.total_amount),0);
-  const D=Object.assign({renda:2500,aporte:150000,cdi:13.65,ir:22.5,conta:60000,faturas:Math.round(bills0),gasto:8200,viagem:11000,viagemMes:3,pais:500},pl.data?.data||{});
+  const D=Object.assign({renda:2500,aporte:150000,cdi:13.65,ir:22.5,conta:60000,faturas:Math.round(bills0),gasto:10000,viagem:11000,viagemMes:1,pais:500},pl.data?.data||{});
   const F=[['renda','Renda mensal da família (R$)'],['aporte','Novo aporte em investimentos (R$)'],['cdi','CDI ao ano (%)'],['ir','Imposto sobre o rendimento (%)'],['conta','Dinheiro que fica na conta (R$)'],['faturas','Faturas de cartão a pagar agora (R$)'],['gasto','Gasto mensal, sem as parcelas do cartão (R$)'],['viagem','Viagem (R$)'],['viagemMes','Viagem daqui a quantos meses']];
   const val=id=>Number(String(document.getElementById('ad_'+id)?.value??D[id]).replace(',','.'))||0;
   const calc=()=>{const P={};F.forEach(([id])=>P[id]=val(id));const cap=inv0+P.aporte,mrate=Math.pow(1+P.cdi/100,1/12)-1,rend=cap*mrate*(1-P.ir/100);let saldo=P.conta-P.faturas;const rows=[];let zero=null,min=saldo;
