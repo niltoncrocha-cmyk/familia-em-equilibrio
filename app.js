@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='67';
+const APP_VERSION='68';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -911,9 +911,9 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')rend
       <div class="button-row"><label style="flex:1">Forma de pagamento<select id="rcPay">${Object.entries(PAY).map(([k,v])=>`<option value="${k}"${r.payment===k?' selected':''}>${v}</option>`).join('')}</select></label><label style="flex:1">Conta/cartão<select id="rcAcc"><option value="">Não sei / outra</option>${accs.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label></div>
       <label>Categoria<select id="rcCat">${catOptions('expense',guess?.id)}</select></label>
       <p class="tiny ${r.matches?'positive':'negative'}" style="margin:8px 0">${r.matches?'✓ A soma dos itens ('+mon(r.items_sum)+') confere com o valor pago.':'⚠ A soma dos itens ('+mon(r.items_sum)+') não confere com o valor pago. Confira os itens ou o total.'}</p>
-      <div style="max-height:200px;overflow:auto;border:1px solid #e4dfd2;border-radius:8px;padding:6px">${r.items.map(i=>`<div class="tx-row"><div><strong style="font-size:13px">${esc(i.description)}</strong><small>${i.quantity??''} ${esc(i.unit||'')} × ${i.unit_price!=null?mon(i.unit_price):'?'}${i.discount?' · desconto '+mon(i.discount):''}</small></div><strong>${mon(i.total)}</strong></div>`).join('')||'<div class="empty-state">Nenhum item lido.</div>'}</div>
+      ${r.items.length?'':'<p class="tiny negative">Não apareceram itens. Se a foto pegou só o rodapé (QR code), toque em “Adicionar outra foto” e fotografe a parte de cima, com a lista de produtos.</p>'}<div style="max-height:200px;overflow:auto;border:1px solid #e4dfd2;border-radius:8px;padding:6px">${r.items.map(i=>`<div class="tx-row"><div><strong style="font-size:13px">${esc(i.description)}</strong><small>${i.quantity??''} ${esc(i.unit||'')} × ${i.unit_price!=null?mon(i.unit_price):'?'}${i.discount?' · desconto '+mon(i.discount):''}</small></div><strong>${mon(i.total)}</strong></div>`).join('')||'<div class="empty-state">Nenhum item lido.</div>'}</div>
       <p class="tiny muted" id="rcHint"></p>
-      <div class="button-row" style="margin-top:10px"><button class="primary" type="button" id="rcSave">Salvar lançamento</button><button class="secondary" type="button" id="rcCancel">Cancelar</button></div></form>`;
+      <div class="button-row" style="margin-top:10px"><button class="primary" type="button" id="rcSave">Salvar lançamento</button><button class="secondary" type="button" id="rcMore">＋ Outra foto da mesma nota</button><button class="secondary" type="button" id="rcCancel">Cancelar</button></div></form>`;
     const hint=()=>{const p=d.querySelector('#rcPay').value;d.querySelector('#rcHint').textContent=['credito','debito','pix'].includes(p)?'Fica como "aguardando banco" e se junta sozinho quando o banco enviar a compra (mesmo valor, até 5 dias de diferença).':'Esta forma de pagamento não passa pelo banco sincronizado: o lançamento fica confirmado pela própria nota.'};
     d.querySelector('#rcPay').onchange=hint;hint();
     const close=()=>d.close();d.querySelector('#rcClose').onclick=close;d.querySelector('#rcCancel').onclick=close;
@@ -929,10 +929,12 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')rend
     d.close();await loadAll();toast(linked?'Nota lançada e já ligada à compra do banco.':waits?'Nota lançada. Aguardando o banco enviar a compra.':'Nota lançada.')}
   // Tenta ler o QR code / código de barras da foto (Chrome do Android) para pegar a chave de acesso de 44 dígitos.
   async function scanKey(file){try{if(!('BarcodeDetector'in window))return null;const bmp=await createImageBitmap(file);const det=new BarcodeDetector({formats:['qr_code','code_128','itf']});const r=await det.detect(bmp);for(const b of r){const m=String(b.rawValue||'').match(/\d{44}/)||String(b.rawValue||'').replace(/\D/g,'').match(/\d{44}/);if(m)return m[0]}}catch(_){}return null}
-  async function handle(f){toast('Lendo a nota… pode levar uns segundos.');
-    try{const [image,qrKey]=await Promise.all([shrink(f),scanKey(f)]);const{data,error}=await client.functions.invoke('read-receipt',{body:{image,media_type:'image/jpeg'}});
-      if(error){let msg=error.message;try{const j=await error.context.json();msg=j.error||msg}catch(_){}throw new Error(msg)}
-      if(data&&data.error)throw new Error(data.error);if(qrKey)data.access_key=qrKey;rc=data;show()}catch(err){toast('Não consegui ler a nota: '+(err.message||err))}}
-  function pick(id,camera){let inp=document.getElementById(id);if(!inp){inp=document.createElement('input');inp.type='file';inp.id=id;inp.accept='image/*';if(camera)inp.setAttribute('capture','environment');inp.hidden=true;document.body.appendChild(inp);inp.onchange=()=>{const f=inp.files&&inp.files[0];inp.value='';if(f)handle(f)}}inp.click()}
-  document.addEventListener('click',e=>{if(e.target.closest('#readReceiptBtn'))pick('rcFileCam',true);else if(e.target.closest('#readReceiptGal'))pick('rcFileGal',false)});
+  let rcImgs=[],rcKey=null;
+  async function run(){toast('Lendo a nota… pode levar uns segundos.');
+    const{data,error}=await client.functions.invoke('read-receipt',{body:{images:rcImgs.map(d=>({data:d,media_type:'image/jpeg'}))}});
+    if(error){let msg=error.message;try{const j=await error.context.json();msg=j.error||msg}catch(_){}throw new Error(msg)}
+    if(data&&data.error)throw new Error(data.error);if(rcKey&&!data.access_key)data.access_key=rcKey;rc=data;show()}
+  async function handle(f,more){try{const [image,k]=await Promise.all([shrink(f),scanKey(f)]);if(more&&rcImgs.length){rcImgs.push(image)}else{rcImgs=[image];rcKey=null}if(k)rcKey=k;await run()}catch(err){toast('Não consegui ler a nota: '+(err.message||err))}}
+  function pick(id,camera){let inp=document.getElementById(id);if(!inp){inp=document.createElement('input');inp.type='file';inp.id=id;inp.accept='image/*';if(camera)inp.setAttribute('capture','environment');inp.hidden=true;document.body.appendChild(inp);inp.onchange=()=>{const f=inp.files&&inp.files[0];inp.value='';const more=window.__rcMore===true;window.__rcMore=false;if(f)handle(f,more)}}inp.click()}
+  document.addEventListener('click',e=>{if(e.target.closest('#rcMore')){window.__rcMore=true;const d=document.getElementById('receiptDialog');if(d&&d.open)d.close();pick('rcFileCam',true)}else if(e.target.closest('#readReceiptBtn'))pick('rcFileCam',true);else if(e.target.closest('#readReceiptGal'))pick('rcFileGal',false)});
 })();

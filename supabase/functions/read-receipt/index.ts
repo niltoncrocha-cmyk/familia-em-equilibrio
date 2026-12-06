@@ -34,10 +34,13 @@ Deno.serve(async (req) => {
     }
     if (!apiKey) return json({ error: 'A chave da Anthropic ainda não foi configurada no servidor.' }, 500);
 
-    const { image, media_type } = await req.json();
-    if (!image || typeof image !== 'string') return json({ error: 'Envie a foto da nota.' }, 400);
-    if (image.length > 7_000_000) return json({ error: 'Foto muito grande.' }, 413);
-    const mt = ['image/jpeg', 'image/png', 'image/webp'].includes(media_type) ? media_type : 'image/jpeg';
+    const reqBody = await req.json();
+    // Aceita várias fotos da mesma nota (ex.: topo com os itens e rodapé com o QR code).
+    const imgs = (Array.isArray(reqBody.images) ? reqBody.images : [{ data: reqBody.image, media_type: reqBody.media_type }])
+      .filter((x) => x && typeof x.data === 'string' && x.data.length > 100).slice(0, 4);
+    if (!imgs.length) return json({ error: 'Envie a foto da nota.' }, 400);
+    if (imgs.reduce((s, x) => s + x.data.length, 0) > 12_000_000) return json({ error: 'Fotos muito grandes.' }, 413);
+    const imgBlocks = imgs.map((x) => ({ type: 'image', source: { type: 'base64', media_type: ['image/jpeg', 'image/png', 'image/webp'].includes(x.media_type) ? x.media_type : 'image/jpeg', data: x.data } }));
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -46,8 +49,8 @@ Deno.serve(async (req) => {
         model: MODEL,
         max_tokens: 4000,
         messages: [{ role: 'user', content: [
-          { type: 'image', source: { type: 'base64', media_type: mt, data: image } },
-          { type: 'text', text: PROMPT },
+          ...imgBlocks,
+          { type: 'text', text: (imgs.length > 1 ? 'As ' + imgs.length + ' imagens são partes da MESMA nota (por exemplo topo e rodapé): junte tudo, sem repetir itens.\n' : '') + PROMPT },
         ] }],
       }),
     });
@@ -77,6 +80,7 @@ Deno.serve(async (req) => {
       access_key: key.length === 44 ? key : null,
       items, items_sum: Math.round(sum * 100) / 100,
       matches: total != null && Math.abs(sum - total) < 0.06,
+      photos: imgs.length,
       usage: body.usage ?? null,
     });
   } catch (e) {
