@@ -1,0 +1,6 @@
+-- Notas de compra lidas por foto: tabelas, ligação com lançamentos e junção automática com o que o banco envia.
+-- (aplicada no projeto via MCP; ver funções match_receipt_to_bank e link_receipt_tx)
+create table if not exists public.shop_receipts(id uuid primary key default gen_random_uuid(), family_id uuid not null references public.families(id) on delete cascade, store text, receipt_date date, total numeric(12,2), discount numeric(12,2) default 0, payment text, access_key text, created_by uuid, created_at timestamptz not null default now());
+create table if not exists public.shop_receipt_items(id uuid primary key default gen_random_uuid(), receipt_id uuid not null references public.shop_receipts(id) on delete cascade, family_id uuid not null references public.families(id) on delete cascade, code text, description text not null, quantity numeric(12,3), unit text, unit_price numeric(12,4), discount numeric(12,2) default 0, total numeric(12,2), receipt_date date, store text);
+alter table public.transactions add column if not exists receipt_id uuid references public.shop_receipts(id) on delete set null;
+alter table public.transactions add column if not exists awaiting_bank boolean not null default false;
