@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='78';
+const APP_VERSION='79';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -328,7 +328,8 @@ function renderRecon(){const box=$('reconBox');if(!box)return;if(!reconOpen){box
     if(it.kind==='dup')return `<div class="tx-row"><div>${line(it.a)}<small>Parecida com: ${line(it.b)}<br>Pode ser repetida ou ser dois pagamentos reais (ex.: pedágio).</small></div><div class="button-row"><button class="secondary compact" data-rx="${it.b.id}">Excluir a segunda</button>${dis}</div></div>`;
     return `<div class="tx-row"><div>${line(it.t)}<small>Mesmo valor de uma fatura paga em ${formatDate(it.b.occurred_on)} (${esc(it.b.description)}). Pode estar contada duas vezes.</small></div><div class="button-row">${dis}</div></div>`};
   box.innerHTML=`<article class="panel"><div class="panel-heading"><div><h3>Conciliação</h3><p class="muted">${items.length?items.length+' ponto(s) para conferir.':'Nenhuma duplicidade encontrada.'} Analisa os últimos ${history.length} lançamentos.</p></div></div>${items.map(card).join('')}</article>`}
-document.addEventListener('click',async e=>{const b=e.target.closest('#reconBtn,[data-rd],[data-rf],[data-rx]');if(!b)return;
+document.addEventListener('click',async e=>{const cl=e.target.closest('[data-copylink]');if(cl){try{await navigator.clipboard.writeText(cl.dataset.copylink);toast('Link copiado. Cole no Chrome.')}catch(_){toast('Copie o endereço: '+cl.dataset.copylink)}return}
+const b=e.target.closest('#reconBtn,[data-rd],[data-rf],[data-rx]');if(!b)return;
   if(b.id==='reconBtn'){reconOpen=!reconOpen;renderRecon();return}
   if(b.dataset.rd){reconDismiss(b.dataset.rd);renderRecon();return}
   if(b.dataset.rf){const{error}=await client.from('transactions').update({movement_kind:b.dataset.to}).eq('id',b.dataset.rf);if(error)return toast('Não foi possível corrigir: '+error.message);toast('Corrigido.');await loadAll();renderRecon();return}
@@ -728,7 +729,7 @@ document.addEventListener('click',async e=>{
 const VAPID_PUB='BKEOcEXSSBRAPlAf54f6c9aty6ZSKgM7FSJNMGF7AfbbYZdRmgBpLT8lBAkZBKvQfwF1LWUcrBda5RSPxY-2f6U';
 const b64ToU8=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from([...b].map(c=>c.charCodeAt(0)))};
 function pushState(){const el=$('pushInfo');if(!el)return;if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){{const ua=navigator.userAgent,nav=/FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)|Version\/[\d.]+ Chrome/i.test(ua)?'um navegador interno de outro app (WhatsApp, Instagram, Gmail…)':/SamsungBrowser/i.test(ua)?'o Samsung Internet':/Firefox/i.test(ua)?'o Firefox':/EdgA|Edg\//.test(ua)?'o Edge':/OPR\//.test(ua)?'o Opera':/Brave/i.test(ua)?'o Brave':/Chrome/i.test(ua)?'o Chrome':'este navegador',falt=[!('serviceWorker'in navigator)&&'serviceWorker',!('PushManager'in window)&&'PushManager',!('Notification'in window)&&'Notification'].filter(Boolean).join(', ');
-  el.textContent='Não foi possível ligar os avisos: você está em '+nav+' (falta: '+falt+'). Abra o endereço do app direto no Chrome (digite ou copie o link, sem abrir por dentro de outro app), instale em "Adicionar à tela inicial" e tente de novo.';return}}
+  el.textContent='Não foi possível ligar os avisos: você está em '+nav+' (falta: '+falt+'). Abra o endereço do app direto no Chrome (digite ou copie o link, sem abrir por dentro de outro app), instale em "Adicionar à tela inicial" e tente de novo.';const u=location.origin+location.pathname;el.insertAdjacentHTML('beforeend','<br><br><a class="primary compact" style="display:inline-block;text-decoration:none" href="intent://'+location.host+location.pathname+'#Intent;scheme=https;package=com.android.chrome;end">Abrir no Chrome</a> <button class="secondary compact" type="button" data-copylink="'+u+'">Copiar link</button>');return}}
   el.textContent=Notification.permission==='granted'?'Avisos ligados neste aparelho (faturas perto do vencimento e resumo mensal, por volta das 07h).':Notification.permission==='denied'?'Os avisos estão bloqueados nas configurações do navegador para este site.':'Avisos desligados neste aparelho.'}
 document.addEventListener('DOMContentLoaded',pushState);
 document.addEventListener('click',async e=>{
