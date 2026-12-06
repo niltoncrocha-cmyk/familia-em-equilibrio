@@ -25,7 +25,13 @@ Deno.serve(async (req) => {
     const { data: fm } = await sb.from('family_members').select('family_id').eq('user_id', u.user.id).eq('active', true).maybeSingle();
     if (!fm) return json({ error: 'Usuário sem família vinculada.' }, 400);
 
-    const apiKey = (Deno.env.get('ANTHROPIC_API_KEY') ?? '').trim();
+    // Chave: segredo da função ou, se não houver, a guardada em app_secrets (lida só pelo servidor).
+    let apiKey = (Deno.env.get('ANTHROPIC_API_KEY') ?? '').trim();
+    if (!apiKey) {
+      const admin = createClient(Deno.env.get('SUPABASE_URL'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));
+      const { data: sec } = await admin.from('app_secrets').select('value').eq('name', 'anthropic_api_key').maybeSingle();
+      apiKey = (sec?.value ?? '').trim();
+    }
     if (!apiKey) return json({ error: 'A chave da Anthropic ainda não foi configurada no servidor.' }, 500);
 
     const { image, media_type } = await req.json();
