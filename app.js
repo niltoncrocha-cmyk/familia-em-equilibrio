@@ -151,7 +151,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='68';
+const APP_VERSION='69';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -905,15 +905,17 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='evoYear')rend
   const mon=v=>money(Number(v)||0);
   function show(){const d=dlg(),r=rc,accs=accounts.filter(a=>a.account_type==='credit_card'||a.account_type==='bank_account');
     const guess=categories.find(c=>c.kind==='expense'&&/mercado|supermerc|aliment/i.test(c.name));
-    d.innerHTML=`<form method="dialog" id="rcForm" style="padding:16px;max-width:560px"><div class="modal-head"><div><p class="eyebrow">NOTA FISCAL</p><h2>Conferir leitura</h2></div><button type="button" class="close" id="rcClose" aria-label="Fechar">×</button></div>
+    d.innerHTML=`<form method="dialog" id="rcForm"><div class="rc-head modal-head" style="margin-bottom:8px"><div><p class="eyebrow">NOTA FISCAL</p><h2 style="font-size:20px">Conferir leitura</h2></div><button type="button" class="close" id="rcClose" aria-label="Fechar">×</button></div>
+      <div class="rc-body">
       <label>Loja<input id="rcStore" value="${esc(r.store||'')}"></label>
-      <div class="button-row"><label style="flex:1">Data<input id="rcDate" type="date" value="${esc(r.date||localToday())}"></label><label style="flex:1">Valor pago (R$)<input id="rcTotal" type="number" step="0.01" value="${r.total??''}"></label></div>
-      <div class="button-row"><label style="flex:1">Forma de pagamento<select id="rcPay">${Object.entries(PAY).map(([k,v])=>`<option value="${k}"${r.payment===k?' selected':''}>${v}</option>`).join('')}</select></label><label style="flex:1">Conta/cartão<select id="rcAcc"><option value="">Não sei / outra</option>${accs.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label></div>
+      <div class="rc-grid"><label>Data<input id="rcDate" type="date" value="${esc(r.date||localToday())}"></label><label>Valor pago (R$)<input id="rcTotal" type="number" step="0.01" value="${r.total??''}"></label>
+      <label>Pagamento<select id="rcPay">${Object.entries(PAY).map(([k,v])=>`<option value="${k}"${r.payment===k?' selected':''}>${v}</option>`).join('')}</select></label><label>Conta/cartão<select id="rcAcc"><option value="">Não sei / outra</option>${accs.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label></div>
       <label>Categoria<select id="rcCat">${catOptions('expense',guess?.id)}</select></label>
-      <p class="tiny ${r.matches?'positive':'negative'}" style="margin:8px 0">${r.matches?'✓ A soma dos itens ('+mon(r.items_sum)+') confere com o valor pago.':'⚠ A soma dos itens ('+mon(r.items_sum)+') não confere com o valor pago. Confira os itens ou o total.'}</p>
-      ${r.items.length?'':'<p class="tiny negative">Não apareceram itens. Se a foto pegou só o rodapé (QR code), toque em “Adicionar outra foto” e fotografe a parte de cima, com a lista de produtos.</p>'}<div style="max-height:200px;overflow:auto;border:1px solid #e4dfd2;border-radius:8px;padding:6px">${r.items.map(i=>`<div class="tx-row"><div><strong style="font-size:13px">${esc(i.description)}</strong><small>${i.quantity??''} ${esc(i.unit||'')} × ${i.unit_price!=null?mon(i.unit_price):'?'}${i.discount?' · desconto '+mon(i.discount):''}</small></div><strong>${mon(i.total)}</strong></div>`).join('')||'<div class="empty-state">Nenhum item lido.</div>'}</div>
-      <p class="tiny muted" id="rcHint"></p>
-      <div class="button-row" style="margin-top:10px"><button class="primary" type="button" id="rcSave">Salvar lançamento</button><button class="secondary" type="button" id="rcMore">＋ Outra foto da mesma nota</button><button class="secondary" type="button" id="rcCancel">Cancelar</button></div></form>`;
+      <p class="tiny ${r.matches?'positive':'negative'}" style="margin:6px 0">${r.matches?'✓ A soma dos itens ('+mon(r.items_sum)+') confere com o valor pago.':'⚠ A soma dos itens ('+mon(r.items_sum)+') não confere com o valor pago. Confira os itens ou o total.'}</p>
+      ${r.items.length?'':'<p class="tiny negative">Não apareceram itens. Se a foto pegou só o rodapé (QR code), toque em “Outra foto da mesma nota” e fotografe a parte de cima, com a lista de produtos.</p>'}
+      <div class="rc-items">${r.items.map(i=>`<div class="tx-row"><div><strong style="font-size:13px">${esc(i.description)}</strong><small>${i.quantity??''} ${esc(i.unit||'')} × ${i.unit_price!=null?mon(i.unit_price):'?'}${i.discount?' · desconto '+mon(i.discount):''}</small></div><strong>${mon(i.total)}</strong></div>`).join('')||'<div class="empty-state">Nenhum item lido.</div>'}</div>
+      <p class="tiny muted" id="rcHint"></p></div>
+      <div class="rc-foot"><button class="primary" type="button" id="rcSave">Salvar lançamento</button><button class="secondary" type="button" id="rcMore">＋ Outra foto</button><button class="secondary" type="button" id="rcCancel">Cancelar</button></div></form>`;
     const hint=()=>{const p=d.querySelector('#rcPay').value;d.querySelector('#rcHint').textContent=['credito','debito','pix'].includes(p)?'Fica como "aguardando banco" e se junta sozinho quando o banco enviar a compra (mesmo valor, até 5 dias de diferença).':'Esta forma de pagamento não passa pelo banco sincronizado: o lançamento fica confirmado pela própria nota.'};
     d.querySelector('#rcPay').onchange=hint;hint();
     const close=()=>d.close();d.querySelector('#rcClose').onclick=close;d.querySelector('#rcCancel').onclick=close;
