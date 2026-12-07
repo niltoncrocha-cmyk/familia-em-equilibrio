@@ -1,4 +1,4 @@
-const CACHE='familia-equilibrio-v96';
+const CACHE='familia-equilibrio-v97';
 const FILES=['./','./index.html','./styles.css','./app.js','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png'];
 
 self.addEventListener('install',e=>{

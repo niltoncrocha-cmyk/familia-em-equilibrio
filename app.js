@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='96';
+const APP_VERSION='97';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -187,8 +187,8 @@ $('aliasList').addEventListener('click',async e=>{const b=e.target.closest('[dat
 
 // Criar categoria na hora da classificação (opção "＋ Nova categoria…" no seletor de categoria).
 let catTarget=null,catSaved=false;
-document.addEventListener('change',e=>{const s=e.target;if(!s.matches||!s.matches('.rv-cat,#txCategory,.rc-cat,#bulkRecat')||s.value!=='__new__')return;
-  catTarget=s;catSaved=false;const type=s.id==='txCategory'?$('txType').value:s.dataset.type||(s.id==='bulkRecat'?'expense':s.closest('[data-review]').querySelector('.rv-type').value);
+document.addEventListener('change',e=>{const s=e.target;if(!s.matches||!s.matches('.rv-cat,#txCategory,.rc-cat,#bulkRecat,#rcCat')||s.value!=='__new__')return;
+  catTarget=s;catSaved=false;const type=s.id==='txCategory'?$('txType').value:s.dataset.type||(s.id==='bulkRecat'||s.id==='rcCat'?'expense':s.closest('[data-review]').querySelector('.rv-type').value);
   $('catKind').value=type==='income'?'income':'expense';$('catName').value='';$('catBehavior').value='variable';$('catBehaviorWrap').style.display=type==='income'?'none':'';message('catMessage','');openDialog('catDialog')});
 $('catKind').onchange=()=>{$('catBehaviorWrap').style.display=$('catKind').value==='income'?'none':''};
 $('catDialog').addEventListener('close',()=>{if(!catSaved&&catTarget)catTarget.selectedIndex=0});
@@ -204,6 +204,7 @@ $('catForm').onsubmit=async e=>{e.preventDefault();try{
   const tx=$('txCategory'),curTx=tx===catTarget?data.id:tx.value;tx.innerHTML=catOptions($('txType').value);if([...tx.options].some(o=>o.value===curTx))tx.value=curTx;
   $('budgetCategory').innerHTML=categories.filter(c=>c.kind==='expense').map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
   if(catTarget&&catTarget.classList.contains('rc-cat')){catTarget.innerHTML='<option value="">— sem categoria —</option>'+catOptions(catTarget.dataset.type,data.id);catTarget.value=data.id;saveRecat(catTarget)}
+  if(catTarget&&catTarget.id==='rcCat'){catTarget.innerHTML=catOptions('expense',data.id);catTarget.value=data.id}
   if(catTarget&&catTarget.id==='bulkRecat'){renderRecatBar();$('bulkRecat').value=data.id}
   closeDialog('catDialog');toast('Categoria criada: '+name)}catch(err){message('catMessage',err.message)}};
 
