@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='97';
+const APP_VERSION='98';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1125,7 +1125,7 @@ async function renderBusiness(){const box=$('businessContent');if(!box)return;
 
 /* Plano de ajuste: renda temporária + rendimento, gasto, parcelas, viagem e quanto dura o patrimônio */
 async function renderAdjust(){const box=$('adjustContent');if(!box)return;const sy=window.scrollY;
-  try{const[pl,pr]=await Promise.all([client.from('family_plan').select('data').eq('family_id',family).maybeSingle(),client.from('bank_import_review').select('description,amount,installment_number,installment_total,transaction_date,account_id').eq('family_id',family).gt('installment_total',1).gte('transaction_date',new Date(Date.now()-70*864e5).toISOString().slice(0,10)).order('transaction_date',{ascending:false}).limit(1500)]);
+  try{const[pl,pr]=await Promise.all([client.from('family_plan').select('data').eq('family_id',family).maybeSingle(),client.from('bank_import_review').select('description,amount,installment_number,installment_total,transaction_date,account_id').eq('family_id',family).gt('installment_total',1).gte('transaction_date',new Date(Date.now()-70*864e5).toISOString().slice(0,10)).order('transaction_date',{ascending:false}).order('installment_number',{ascending:true}).limit(1500)]);
   const seen=new Set(),pur=[];for(const r of pr.data||[]){const k=r.description+'|'+r.installment_total+'|'+r.account_id;if(seen.has(k))continue;seen.add(k);if(r.installment_number<r.installment_total)pur.push({amt:Number(r.amount),left:r.installment_total-r.installment_number})}
   const parcMes=pur.reduce((s,x)=>s+x.amt,0),parcSaldo=pur.reduce((s,x)=>s+x.amt*x.left,0);
   const inv0=investments.reduce((s,i)=>s+(Number(i.balance)||0),0),bills0=openBills().reduce((s,b)=>s+Number(b.total_amount),0);
