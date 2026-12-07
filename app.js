@@ -41,7 +41,7 @@ async function loadAll(){if(!family){renderFamily();return}const [m,c,a,t,b,cn,r
  client.from('bank_connections').select('id,institution,last_synced_at,item_status,sync_error,status_checked_at').eq('family_id',family).order('created_at'),
  client.from('bank_import_review').select('*').eq('family_id',family).eq('review_status','pending').order('transaction_date',{ascending:false}).limit(200),
  client.from('family_aliases').select('id,name').eq('family_id',family).order('name'),
- pageAll(()=>client.from('transactions').select('id,account_id,description,counterparty,amount,type,category_id,movement_kind,occurred_on,source,is_extraordinary,installment_number,installment_total').eq('family_id',family).order('occurred_on',{ascending:false}).order('id')),
+ pageAll(()=>client.from('transactions').select('id,account_id,description,counterparty,amount,type,category_id,movement_kind,occurred_on,source,is_extraordinary,installment_number,installment_total,created_at').eq('family_id',family).order('occurred_on',{ascending:false}).order('id')),
  client.from('investments').select('*').eq('family_id',family).order('balance',{ascending:false})
  ]);for(const r of [m,c,a,t,b])if(r.error)throw r.error;members=m.data||[];categories=c.data||[];accounts=a.data||[];transactions=t.data||[];budgets=b.data||[];connections=cn.error?[]:(cn.data||[]);reviews=rv.error?[]:(rv.data||[]);aliases=al.error?[]:(al.data||[]);history=hs.error?[]:(hs.data||[]);investments=iv.error?[]:(iv.data||[]);renderAll()}
 function loadBills(){if(!client||!family)return;client.from('card_bills').select('*').eq('family_id',family).order('due_date',{ascending:false}).then(r=>{if(r.error)return;cardBills=r.data||[];renderInvestments();renderExtras();client.from('bank_import_review').select('external_transaction_id').eq('family_id',family).eq('bank_status','pending').limit(2000).then(p=>{if(p.error)return;pendIds=new Set((p.data||[]).map(x=>x.external_transaction_id));renderExtras()})})}
@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='102';
+const APP_VERSION='103';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -565,6 +565,7 @@ function alertsList(){const L=[],ob=openBills();
   for(const cn of connections){const st=String(cn.item_status||'').toUpperCase(),old=cn.last_synced_at&&(Date.now()-new Date(cn.last_synced_at).getTime())>3*864e5,bad=/LOGIN_ERROR|OUTDATED|WAITING_USER|INVALID|CREDENTIALS|ERROR/.test(st)||/\b(401|403|404|410)\b/.test(String(cn.sync_error||''));
     if(bad||old)L.push({lvl:'bad',t:`O banco <b>${esc(cn.institution||'conectado')}</b> precisa ser reconectado${old&&!bad?' (sem sincronizar há mais de 3 dias)':''}. Refaça a autorização no MeuPluggy e conecte de novo em <b>Contas e cartões</b>. Enquanto isso, os lançamentos novos não chegam.`})}
   {const stale=connections.filter(cn=>cn.last_synced_at&&Date.now()-new Date(cn.last_synced_at).getTime()>30*36e5&&Date.now()-new Date(cn.last_synced_at).getTime()<=3*864e5);if(stale.length)L.push({lvl:'warn',t:`⏱ A sincronização do banco <b>${stale.map(c=>esc(c.institution||'conectado')).join(', ')}</b> está atrasada (última há mais de 30 horas). Os lançamentos novos podem demorar a aparecer. Abra <b>Contas e cartões</b> e toque em sincronizar se precisar agora.`})}
+  for(const x of saldoAlerts())L.push(x)
   // 3) Orçamento perto do limite
   const spend=monthTx().filter(t=>t.type==='expense');
   for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;
@@ -1197,3 +1198,15 @@ document.addEventListener('click',async e=>{
     const btn=$('learnApply');btn.disabled=true;btn.textContent='Aplicando…';let n=0;
     try{for(const s of sel){const cb=categories.find(c=>c.id===s.cat)?.cost_behavior,upd={category_id:s.cat};if(cb==='fixed'||cb==='variable')upd.cost_behavior=cb;for(let i=0;i<s.ids.length;i+=100){const{error}=await client.from('transactions').update(upd).in('id',s.ids.slice(i,i+100));if(error)throw error}n+=s.ids.length}
       toast(n+' lançamento(s) classificados.');$('learnBox').innerHTML='';await loadAll()}catch(err){toast('Não foi possível aplicar: '+(err.message||err));btn.disabled=false;btn.textContent='Aplicar selecionadas'}}});
+
+/* ===== v103: aviso quando o saldo de uma conta muda muito sem lançamentos que expliquem ===== */
+let saldoBase=null,saldoLoading=false,saldoSaving=false;
+async function loadSaldoBase(){if(saldoBase!==null||saldoLoading||!client||!family)return;saldoLoading=true;try{const r=await client.from('family_plan').select('data').eq('family_id',family).maybeSingle();saldoBase=r.data?.data?.saldos||{}}catch(e){saldoLoading=false;return}saldoLoading=false;renderExtras()}
+async function saveSaldoBase(upd){if(saldoSaving||!Object.keys(upd).length)return;saldoSaving=true;try{const r=await client.from('family_plan').select('data').eq('family_id',family).maybeSingle();const d=Object.assign({},r.data?.data||{});d.saldos=Object.assign({},d.saldos||{},upd);const u=await client.from('family_plan').upsert({family_id:family,data:d,updated_at:new Date().toISOString()},{onConflict:'family_id'});if(!u.error)saldoBase=d.saldos}catch(e){}saldoSaving=false}
+function saldoAlerts(){loadSaldoBase();if(saldoBase===null)return[];const L=[],upd={},nowIso=new Date().toISOString(),LIM=5000;
+  for(const a of accounts){if(a.account_type!=='bank_account'||a.active===false||a.balance==null||!a.external_id)continue;const bal=Number(a.balance),base=saldoBase[a.id];
+    if(!base){upd[a.id]={b:bal,at:nowIso};continue}
+    const expl=history.filter(t=>t.account_id===a.id&&t.created_at&&String(t.created_at)>String(base.at)).reduce((s,t)=>s+(t.type==='income'?1:-1)*Number(t.amount),0),diff=(bal-base.b)-expl;
+    if(Math.abs(diff)>LIM)L.push({lvl:'warn',t:`💸 O saldo da conta <b>${esc(accName(a.id))}</b> ${diff<0?'caiu':'subiu'} <b>${money(Math.abs(diff))}</b> sem lançamentos que expliquem (de ${money(base.b)} para ${money(bal)}). O banco costuma enviar os lançamentos no dia seguinte, então se foi uma aplicação ou um resgate seu, aguarde a próxima sincronização. Se não reconhecer o valor, confira no app do banco.`});
+    else if(Math.abs(bal-base.b)>0.005)upd[a.id]={b:bal,at:nowIso}}
+  if(Object.keys(upd).length)saveSaldoBase(upd);return L}
