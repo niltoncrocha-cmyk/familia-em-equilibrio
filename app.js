@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='99';
+const APP_VERSION='100';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -564,6 +564,7 @@ function alertsList(){const L=[],ob=openBills();
   // Banco que pede nova autorização ou parou de sincronizar
   for(const cn of connections){const st=String(cn.item_status||'').toUpperCase(),old=cn.last_synced_at&&(Date.now()-new Date(cn.last_synced_at).getTime())>3*864e5,bad=/LOGIN_ERROR|OUTDATED|WAITING_USER|INVALID|CREDENTIALS|ERROR/.test(st)||/\b(401|403|404|410)\b/.test(String(cn.sync_error||''));
     if(bad||old)L.push({lvl:'bad',t:`O banco <b>${esc(cn.institution||'conectado')}</b> precisa ser reconectado${old&&!bad?' (sem sincronizar há mais de 3 dias)':''}. Refaça a autorização no MeuPluggy e conecte de novo em <b>Contas e cartões</b>. Enquanto isso, os lançamentos novos não chegam.`})}
+  {const stale=connections.filter(cn=>cn.last_synced_at&&Date.now()-new Date(cn.last_synced_at).getTime()>30*36e5&&Date.now()-new Date(cn.last_synced_at).getTime()<=3*864e5);if(stale.length)L.push({lvl:'warn',t:`⏱ A sincronização do banco <b>${stale.map(c=>esc(c.institution||'conectado')).join(', ')}</b> está atrasada (última há mais de 30 horas). Os lançamentos novos podem demorar a aparecer. Abra <b>Contas e cartões</b> e toque em sincronizar se precisar agora.`})}
   // 3) Orçamento perto do limite
   const spend=monthTx().filter(t=>t.type==='expense');
   for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;
@@ -609,7 +610,7 @@ function cashVrHtml(){const L=monthTx().filter(t=>t.type==='expense'&&(t.payment
   return `<details class="panel" style="margin:10px 0"><summary><strong>Pago em dinheiro e VR</strong> <span class="tiny muted">· ${money(tot)} no mês${din?' · dinheiro '+money(din):''}${vr?' · VR '+money(vr):''}</span></summary>
     ${L.sort((a,b)=>String(b.occurred_on).localeCompare(String(a.occurred_on))).slice(0,12).map(t=>`<div class="tx-row"><div><strong>${esc(t.description)}</strong><small>${esc(t.categories?.name||'Sem categoria')} · ${formatDate(t.occurred_on)} · ${t.payment_method==='voucher'?'VR':'dinheiro'}</small></div><strong class="negative">− ${money(t.amount)}</strong></div>`).join('')}
     <p class="tiny muted">Estes valores já estão incluídos nas despesas, nas categorias e no orçamento do mês. Aqui aparecem separados só para você saber quanto foi pago assim.</p></details>`}
-function renderExtras(){try{renderAlerts();const b=$('extrasBox');if(b)b.innerHTML=summaryHtml()+cashHtml()+fixedHtml()+cashVrHtml();renderNew()}catch(e){console.warn('extras',e)}}
+function renderExtras(){try{renderAlerts();const b=$('extrasBox');if(b)b.innerHTML=goalHtml()+summaryHtml()+commitHtml()+cashHtml()+fixedHtml()+cashVrHtml();renderNew()}catch(e){console.warn('extras',e)}}
 
 // Exporta todos os lançamentos (planilha que abre no Excel/Google Planilhas).
 document.addEventListener('click',e=>{if(!e.target.closest('#exportCsv'))return;
@@ -1149,3 +1150,49 @@ async function renderAdjust(){const box=$('adjustContent');if(!box)return;const 
   draw();adjustExtras(PL,D,calc,pur);window.scrollTo(0,sy);box.oninput=e=>{if(e.target.id&&e.target.id.startsWith('ad_')){draw();adjustExtras(PL,D,calc,pur)}};
   box.onclick=async e=>{if(e.target.closest('#adSave')){const o={};F.forEach(([id])=>o[id]=val(id));const r=await client.from('family_plan').upsert({family_id:family,data:Object.assign(PL,o),updated_at:new Date().toISOString()},{onConflict:'family_id'});toast(r.error?'Não salvou: '+r.error.message:'Valores salvos.')}};
   }catch(e){box.innerHTML='<div class="panel empty-state">Não consegui montar o plano: '+esc(e.message||e)+'</div>'}}
+
+/* ===== v100: meta mensal de gasto, sugestão de categorias pelo histórico, aviso de sincronização e compromissos dos próximos meses ===== */
+let metaGasto=5000,planGastoRef=0,metaLoaded=false;
+async function loadMeta(){if(metaLoaded||!client||!family)return;metaLoaded=true;try{const r=await client.from('family_plan').select('data').eq('family_id',family).maybeSingle();const d=r.data?.data||{};const v=Number(d.metaGasto);if(v>0)metaGasto=v;planGastoRef=Number(d.gasto)||0;renderExtras()}catch(e){metaLoaded=false}}
+const _MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const monthAdd=(ym,k)=>{const d=new Date(ym+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+k);return d.toISOString().slice(0,7)};
+const monthLabel=ym=>_MESES[Number(ym.slice(5,7))-1]+'/'+ym.slice(2,4);
+const isNormalTx=t=>['normal','donation'].includes(t.movement_kind||'normal');
+function goalHtml(){loadMeta();const ym=vmonth(),cur=month()===ym;
+  const ts=transactions.filter(t=>String(t.occurred_on).slice(0,7)===ym&&t.type==='expense'&&isNormalTx(t));
+  const total=ts.reduce((s,t)=>s+Number(t.amount),0),extra=ts.filter(t=>t.is_extraordinary).reduce((s,t)=>s+Number(t.amount),0),rec=total-extra;
+  const pct=metaGasto>0?rec/metaGasto*100:0,color=pct>=100?'#b64d43':pct>=80?'#c98a1b':'#2f8f5b';
+  let extraLine='';
+  if(cur){const now=localToday(),d=Number(now.slice(8,10)),D=new Date(Number(now.slice(0,4)),Number(now.slice(5,7)),0).getDate(),left=D-d+1,perDay=Math.max(0,(metaGasto-rec)/left),proj=d>0?rec/d*D:rec;
+    extraLine=`<p class="tiny muted" style="margin:6px 0 0">${rec>=metaGasto?`<b style="color:#b64d43">Meta do mês já ultrapassada em ${money(rec-metaGasto)}.</b>`:`Você ainda pode gastar <b>${money(metaGasto-rec)}</b> neste mês (${money(perDay)} por dia até o fim).`} No ritmo atual o mês fecha em <b>${money(proj)}</b>.</p>`}
+  const ks=[1,2,3].map(k=>monthAdd(month(),-k)),avg=ks.reduce((s,k)=>s+transactions.filter(t=>String(t.occurred_on).slice(0,7)===k&&t.type==='expense'&&isNormalTx(t)&&!t.is_extraordinary).reduce((a,t)=>a+Number(t.amount),0),0)/3;
+  const cmp=`<p class="tiny muted" style="margin:6px 0 0">Média real dos últimos 3 meses (sem extraordinários): <b>${money(avg)}</b>${planGastoRef?` · o Plano usa <b>${money(planGastoRef)}</b> por mês`:''}.</p>`;
+  return `<article class="panel" id="goalPanel"><div class="panel-heading"><div><h3>🎯 Meta de gasto do mês</h3><p class="muted">${esc(monthLabel(ym))}: gasto sem extraordinários${extra?` (mais ${money(extra)} extraordinários)`:''}</p></div><div style="text-align:right"><strong style="font-size:22px">${money(rec)}</strong><br><small class="muted">de ${money(metaGasto)}</small></div></div><div style="height:12px;background:#e9e4d8;border-radius:8px;overflow:hidden"><div style="height:100%;width:${Math.min(100,pct).toFixed(1)}%;background:${color}"></div></div>${extraLine}${cmp}<div class="button-row" style="margin-top:8px;align-items:center"><input id="goalInput" type="number" min="0" step="100" value="${metaGasto}" style="max-width:130px" aria-label="Meta mensal"><button class="secondary compact" type="button" id="goalSave">Alterar meta</button></div></article>`}
+document.addEventListener('click',async e=>{if(!e.target.closest('#goalSave'))return;const v=Number($('goalInput').value);if(!(v>0))return toast('Digite um valor maior que zero.');try{const r=await client.from('family_plan').select('data').eq('family_id',family).maybeSingle();const d=Object.assign({},r.data?.data||{},{metaGasto:v});const u=await client.from('family_plan').upsert({family_id:family,data:d,updated_at:new Date().toISOString()},{onConflict:'family_id'});if(u.error)throw u.error;metaGasto=v;renderExtras();toast('Meta atualizada.')}catch(err){toast('Não salvou: '+(err.message||err))}});
+
+// Compromissos: parcelas de cartão que ainda vão cair + despesas que se repetem todo mês
+function commitHtml(){try{
+  const start=month(),months=[0,1,2].map(k=>monthAdd(start,k)),latest={};
+  for(const t of transactions){if(t.type!=='expense'||!(t.installment_total>1)||!(t.installment_number>=1))continue;const k=[t.description,t.installment_total,t.account_id,Number(t.amount).toFixed(2)].join('|'),c=latest[k];if(!c||String(t.occurred_on)>String(c.occurred_on)||(String(t.occurred_on)===String(c.occurred_on)&&t.installment_number<c.installment_number))latest[k]=t}
+  const inst={};months.forEach(m=>inst[m]=[]);
+  for(const t of Object.values(latest)){const left=t.installment_total-t.installment_number,m0=String(t.occurred_on).slice(0,7);for(let j=1;j<=left;j++){const m=monthAdd(m0,j);if(inst[m])inst[m].push({name:String(t.description||'').replace(/\s+/g,' ').trim().slice(0,32),amt:Number(t.amount),n:t.installment_number+j,tot:t.installment_total})}}
+  const rec=detectRecurring().filter(r=>r.type==='expense'&&!r.isParc),recSum=rec.reduce((s,r)=>s+r.amt,0);
+  const sumOf=a=>a.reduce((s,x)=>s+x.amt,0);
+  const cols=months.map(m=>{const l=inst[m].sort((a,b)=>b.amt-a.amt),tot=sumOf(l);return `<div style="flex:1;min-width:150px"><strong>${monthLabel(m)}</strong><br><span class="muted tiny">parcelas</span> <strong>${money(tot)}</strong><br><span class="muted tiny">fixos que se repetem</span> <strong>${money(recSum)}</strong><br><span class="tiny">total <b>${money(tot+recSum)}</b></span></div>`}).join('');
+  const ends=Object.values(latest).map(t=>({name:String(t.description||'').replace(/\s+/g,' ').trim().slice(0,28),amt:Number(t.amount),end:monthAdd(String(t.occurred_on).slice(0,7),t.installment_total-t.installment_number),left:t.installment_total-t.installment_number})).filter(x=>x.left>0&&x.end<=monthAdd(start,12)).sort((a,b)=>a.end.localeCompare(b.end)||b.amt-a.amt).slice(0,8);
+  const endHtml=ends.length?`<p class="tiny muted" style="margin:10px 0 4px">Quando as parcelas terminam</p>${ends.map(x=>`<div class="tx-row" style="padding:4px 0"><div><strong>${esc(x.name)}</strong><small>última parcela em ${monthLabel(x.end)}</small></div><div><strong>${money(x.amt)}</strong><small class="muted"> /mês</small></div></div>`).join('')}`:'';
+  return `<article class="panel"><div class="panel-heading"><div><h3>📅 Compromissos dos próximos meses</h3><p class="muted">Parcelas do cartão que ainda vão cair e despesas que costumam se repetir (consórcio, seguro, assinaturas…).</p></div></div><div class="button-row" style="gap:16px;align-items:flex-start">${cols}</div>${endHtml}</article>`}catch(e){return ''}}
+
+// Sugerir categorias pelo que você já classificou antes (mesmo destinatário/loja)
+const learnKey=d=>{let s=String(d||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'');s=s.replace(/DOCTO:?\s*\d+/g,' ').replace(/\b\d{1,2}\/\d{2}\b/g,' ').replace(/\bDES:?/g,' ').replace(/PIX ENVIADO|PIX RECEBIDO|COMPRA DEBITO|COMPRA D[EÉ]BITO|BOLETO|PAGTO ELETRON COBRANCA|TRANSFERENCIA|\bPIX\b/g,' ').replace(/[^A-Z ]/g,' ');const w=s.split(/\s+/).filter(x=>x.length>=3);return w.slice(0,2).join(' ')};
+function learnSuggestions(){const by={};for(const t of transactions){if(t.type!=='expense'||!isNormalTx(t))continue;const k=learnKey(t.description);if(k.length<6)continue;(by[k]=by[k]||{c:{},u:[]});if(t.category_id)by[k].c[t.category_id]=(by[k].c[t.category_id]||0)+1;else by[k].u.push(t)}
+  const out=[];for(const[k,o]of Object.entries(by)){if(!o.u.length)continue;const tot=Object.values(o.c).reduce((a,b)=>a+b,0);if(tot<2)continue;const[best,n]=Object.entries(o.c).sort((a,b)=>b[1]-a[1])[0];if(n/tot<0.8)continue;out.push({k,cat:best,ids:o.u.map(t=>t.id),n:o.u.length,sum:o.u.reduce((s,t)=>s+Number(t.amount),0),ex:o.u[0].description})}
+  return out.sort((a,b)=>b.sum-a.sum)}
+document.addEventListener('click',async e=>{
+  if(e.target.closest('#learnBtn')){const box=$('learnBox');if(!box)return;const S=learnSuggestions();window.__learn=S;
+    box.innerHTML=S.length?`<article class="panel"><h3>🧠 Sugestões pelo seu histórico</h3><p class="muted">Lançamentos sem categoria que se parecem com outros que você já classificou. Desmarque o que não quiser.</p>${S.map((s,i)=>`<label class="tx-row" style="cursor:pointer;gap:8px"><input type="checkbox" class="lrn" data-i="${i}" checked><div style="flex:1"><strong>${esc(s.ex.replace(/\s+/g,' ').slice(0,40))}</strong><small>${s.n} lançamento(s) · ${money(s.sum)}</small></div><div><strong>${esc(categories.find(c=>c.id===s.cat)?.name||'')}</strong></div></label>`).join('')}<div class="button-row" style="margin-top:8px"><button class="primary" type="button" id="learnApply">Aplicar selecionadas</button><button class="secondary" type="button" id="learnClose">Fechar</button></div></article>`:'<article class="panel"><p class="muted">Nenhuma sugestão segura agora. Classifique alguns lançamentos de cada destinatário e tente de novo.</p></article>';return}
+  if(e.target.closest('#learnClose')){$('learnBox').innerHTML='';return}
+  if(e.target.closest('#learnApply')){const S=window.__learn||[],sel=[...document.querySelectorAll('.lrn:checked')].map(x=>S[Number(x.dataset.i)]).filter(Boolean);if(!sel.length)return toast('Nada selecionado.');
+    const btn=$('learnApply');btn.disabled=true;btn.textContent='Aplicando…';let n=0;
+    try{for(const s of sel){const cb=categories.find(c=>c.id===s.cat)?.cost_behavior,upd={category_id:s.cat};if(cb==='fixed'||cb==='variable')upd.cost_behavior=cb;for(let i=0;i<s.ids.length;i+=100){const{error}=await client.from('transactions').update(upd).in('id',s.ids.slice(i,i+100));if(error)throw error}n+=s.ids.length}
+      toast(n+' lançamento(s) classificados.');$('learnBox').innerHTML='';await loadAll()}catch(err){toast('Não foi possível aplicar: '+(err.message||err));btn.disabled=false;btn.textContent='Aplicar selecionadas'}}});
