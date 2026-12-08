@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='111';
+const APP_VERSION='112';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -544,15 +544,17 @@ function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=
   return out.sort((a,b)=>a.day-b.day)}
 
 let faturasPagas={};
-function billPaid(b){if(faturasPagas[b.account_id+'|'+b.due_date])return true;return history.some(t=>t.movement_kind==='card_bill'&&t.account_id===b.account_id&&Math.abs(Number(t.amount)-Number(b.total_amount))<0.01&&String(t.occurred_on)>=addDays(b.due_date,-10))}
+const manualPaid=b=>!!faturasPagas[b.account_id+'|'+b.due_date];
+function billPaid(b){return history.some(t=>t.movement_kind==='card_bill'&&t.account_id===b.account_id&&Math.abs(Number(t.amount)-Number(b.total_amount))<0.01&&String(t.occurred_on)>=addDays(b.due_date,-10))}
 function addDays(iso,n){const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
 const bankCash=()=>accounts.filter(a=>a.account_type==='bank_account'&&a.balance!=null).reduce((s,a)=>s+Number(a.balance),0);
-const openBills=()=>cardBills.filter(b=>Number(b.total_amount)>0&&daysTo(b.due_date)>=-1&&!billPaid(b)).sort((x,y)=>String(x.due_date).localeCompare(String(y.due_date)));
+const openBills=()=>cardBills.filter(b=>Number(b.total_amount)>0&&daysTo(b.due_date)>=-1&&!billPaid(b)&&!manualPaid(b)).sort((x,y)=>String(x.due_date).localeCompare(String(y.due_date)));
 
 function alertsList(){const L=[],ob=openBills();
   // 1) Faturas vencendo (até 5 dias) e saldo
   const soon=ob.filter(b=>daysTo(b.due_date)<=5);
   for(const b of soon){const n=daysTo(b.due_date);L.push({lvl:n<=1?'bad':'warn',t:`Fatura ${esc(accName(b.account_id))} ${n<=0?'vence hoje':n===1?'vence amanhã':'vence em '+n+' dias'} (${formatDate(b.due_date)}): <b>${money(b.total_amount)}</b> <button type="button" data-paid="${b.account_id}|${b.due_date}" style="font-size:12px;margin-left:6px;padding:2px 8px;border:1px solid #0003;border-radius:10px;background:none;cursor:pointer">já paguei</button>`})}
+  for(const b of cardBills.filter(b=>manualPaid(b)&&!billPaid(b)&&Number(b.total_amount)>0&&daysTo(b.due_date)>=-15))L.push({lvl:'warn',t:`⏳ Fatura ${esc(accName(b.account_id))} (${formatDate(b.due_date)}): <b>${money(b.total_amount)}</b> marcada por você como paga, mas o banco ainda não enviou a baixa. O aviso some quando o pagamento chegar.`});
   if(soon.length){const tot=soon.reduce((s,b)=>s+Number(b.total_amount),0),cash=bankCash();if(cash<tot)L.push({lvl:'bad',t:`O saldo em contas (${money(cash)}) não cobre as faturas dos próximos dias (${money(tot)}).`})}
   // 2) Créditos no cartão e lançamentos repetidos
   const cr=reviews.filter(r=>isCardAcc(r.account_id)&&!r.suggested_type&&r.suggested_movement!=='card_bill'&&autoKind(r)!=='card_bill');
