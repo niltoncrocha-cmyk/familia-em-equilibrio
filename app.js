@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='109';
+const APP_VERSION='110';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -560,7 +560,7 @@ function alertsList(){const L=[],ob=openBills();
   if(cr.length)L.push({lvl:'warn',t:`${cr.length} crédito(s) de cartão aguardando classificação (${money(cr.reduce((s,r)=>s+Number(r.amount),0))}). Podem ser <b>estornos</b>: não registre como despesa.`});
   const lim=addDays(localToday(),-45),rep={};
   for(const t of history){if(t.type!=='expense'||!['normal','donation'].includes(t.movement_kind||'normal')||!isCardAcc(t.account_id)||String(t.occurred_on)<lim)continue;const k=t.occurred_on+'|'+t.description+'|'+t.amount;(rep[k]=rep[k]||[]).push(t)}
-  for(const l of Object.values(rep)){if(l.length>=3)L.push({lvl:'warn',t:`"${esc(l[0].description)}" de ${money(l[0].amount)} aparece ${l.length} vezes em ${formatDate(l[0].occurred_on)} no cartão. Pode ser compra parcelada ou estornada que o banco lançou de uma vez.`})}
+  for(const l of Object.values(rep)){if(/nutag|pedagio|sem parar|conectcar|veloe|\btag\b/i.test(String(l[0].description||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''))||Number(l[0].amount)<15)continue;if(l.length>=3)L.push({lvl:'warn',t:`"${esc(l[0].description)}" de ${money(l[0].amount)} aparece ${l.length} vezes em ${formatDate(l[0].occurred_on)} no cartão. Pode ser compra parcelada ou estornada que o banco lançou de uma vez.`})}
   // Banco que pede nova autorização ou parou de sincronizar
   for(const cn of connections){const st=String(cn.item_status||'').toUpperCase(),old=cn.last_synced_at&&(Date.now()-new Date(cn.last_synced_at).getTime())>3*864e5,bad=/LOGIN_ERROR|OUTDATED|WAITING_USER|INVALID|CREDENTIALS|ERROR/.test(st)||/\b(401|403|404|410)\b/.test(String(cn.sync_error||''));
     if(bad||old)L.push({lvl:'bad',t:`O banco <b>${esc(cn.institution||'conectado')}</b> precisa ser reconectado${old&&!bad?' (sem sincronizar há mais de 3 dias)':''}. Refaça a autorização no MeuPluggy e conecte de novo em <b>Contas e cartões</b>. Enquanto isso, os lançamentos novos não chegam.`})}
