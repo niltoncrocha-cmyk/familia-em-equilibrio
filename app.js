@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='107';
+const APP_VERSION='108';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -565,7 +565,7 @@ function alertsList(){const L=[],ob=openBills();
   for(const cn of connections){const st=String(cn.item_status||'').toUpperCase(),old=cn.last_synced_at&&(Date.now()-new Date(cn.last_synced_at).getTime())>3*864e5,bad=/LOGIN_ERROR|OUTDATED|WAITING_USER|INVALID|CREDENTIALS|ERROR/.test(st)||/\b(401|403|404|410)\b/.test(String(cn.sync_error||''));
     if(bad||old)L.push({lvl:'bad',t:`O banco <b>${esc(cn.institution||'conectado')}</b> precisa ser reconectado${old&&!bad?' (sem sincronizar há mais de 3 dias)':''}. Refaça a autorização no MeuPluggy e conecte de novo em <b>Contas e cartões</b>. Enquanto isso, os lançamentos novos não chegam.`})}
   {const stale=connections.filter(cn=>cn.last_synced_at&&Date.now()-new Date(cn.last_synced_at).getTime()>30*36e5&&Date.now()-new Date(cn.last_synced_at).getTime()<=3*864e5);if(stale.length)L.push({lvl:'warn',t:`⏱ A sincronização do banco <b>${stale.map(c=>esc(c.institution||'conectado')).join(', ')}</b> está atrasada (última há mais de 30 horas). Os lançamentos novos podem demorar a aparecer. Abra <b>Contas e cartões</b> e toque em sincronizar se precisar agora.`})}
-  for(const x of saldoAlerts())L.push(x)
+  for(const x of saldoAlerts())L.push(x);for(const x of manualInvAlerts())L.push(x)
   // 3) Orçamento perto do limite
   const spend=monthTx().filter(t=>t.type==='expense');
   for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;
@@ -1244,3 +1244,10 @@ function budgetHtml(b,PL){const meta=Number(PL.metaGasto)||(typeof metaGasto==='
   <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="bSim" ${PL.simMeta?'checked':''}> Simular a meta de ${money(meta)} por mês</label>
   <details><summary class="tiny muted">Ver as contas fixas</summary>${b.R.map(r=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0"><span>${esc(r.name)}${r.card?' · cartão':''}</span><strong>${money(r.last)}</strong></div>`).join('')}</details>
   <p class="tiny muted">As parcelas dos cartões ficam separadas no Plano, cada uma até o seu último mês. Contas que deixam de aparecer saem da lista sozinhas.</p></article>`}
+
+/* ===== v108: avisa quando o banco passa a enviar um investimento que já foi lançado à mão (evita contar duas vezes) ===== */
+function manualInvAlerts(){const L=[],man=investments.filter(i=>String(i.external_id||'').startsWith('manual:'));
+  for(const m of man){const inst=String(m.institution||'').toLowerCase();if(!inst)continue;
+    const real=investments.filter(i=>!String(i.external_id||'').startsWith('manual:')&&String(i.institution||i.name||'').toLowerCase().includes(inst)&&Number(i.balance)>0&&/cdb|objetivo/i.test(String(i.name||'')+String(i.subtype||'')));
+    if(real.length)L.push({lvl:'bad',t:`⚠ O <b>${esc(m.institution)}</b> passou a enviar ${real.length>1?'investimentos':'um investimento'} (${real.map(r=>esc(String(r.name).slice(0,30))+' '+money(r.balance)).join(', ')}) e existe um item lançado à mão: <b>${esc(m.name)}</b> (${money(m.balance)}). Pode estar contado duas vezes. Peça para eu remover o item manual.`})}
+  return L}
