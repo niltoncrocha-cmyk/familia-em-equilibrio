@@ -153,7 +153,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='118';
+const APP_VERSION='119';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1227,7 +1227,7 @@ async function saveSaldoBase(upd){if(saldoSaving||!Object.keys(upd).length)retur
 function saldoAlerts(){loadSaldoBase();if(saldoBase===null)return[];const L=[],upd={},nowIso=new Date().toISOString(),LIM=5000;
   for(const a of accounts){if(a.account_type!=='bank_account'||a.active===false||a.balance==null||!a.external_id)continue;const bal=Number(a.balance),base=saldoBase[a.id];
     if(!base){upd[a.id]={b:bal,at:nowIso};continue}
-    const expl=history.filter(t=>t.account_id===a.id&&t.created_at&&String(t.created_at)>String(base.at)).reduce((s,t)=>s+(t.type==='income'?1:-1)*Number(t.amount),0),diff=(bal-base.b)-expl;
+    const bAt=Date.parse(String(base.at).replace(' ','T').replace(/\+00$/,'Z')),bDay=new Date(bAt).toLocaleDateString('en-CA',{timeZone:'America/Manaus'}),expl=history.filter(t=>t.account_id===a.id&&t.created_at&&Date.parse(t.created_at)>bAt&&String(t.occurred_on)>bDay).reduce((s,t)=>s+(t.type==='income'?1:-1)*Number(t.amount),0),diff=(bal-base.b)-expl;
     if(Math.abs(diff)>LIM)L.push({lvl:'warn',t:`💸 O saldo da conta <b>${esc(accName(a.id))}</b> ${diff<0?'caiu':'subiu'} <b>${money(Math.abs(diff))}</b> sem lançamentos que expliquem (de ${money(base.b)} para ${money(bal)}). O banco costuma enviar os lançamentos no dia seguinte, então se foi uma aplicação ou um resgate seu, aguarde a próxima sincronização. Se não reconhecer o valor, confira no app do banco.`});
     else if(Math.abs(bal-base.b)>0.005)upd[a.id]={b:bal,at:nowIso}}
   if(Object.keys(upd).length)saveSaldoBase(upd);return L}
