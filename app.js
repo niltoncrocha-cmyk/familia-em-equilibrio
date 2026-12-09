@@ -153,7 +153,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='117';
+const APP_VERSION='118';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1253,7 +1253,7 @@ function budgetHtml(b,PL){const meta=Number(PL.metaGasto)||(typeof metaGasto==='
 /* ===== v108: avisa quando o banco passa a enviar um investimento que já foi lançado à mão (evita contar duas vezes) ===== */
 function manualInvAlerts(){const L=[],man=investments.filter(i=>String(i.external_id||'').startsWith('manual:'));
   for(const m of man){const inst=String(m.institution||'').toLowerCase();if(!inst)continue;
-    const real=investments.filter(i=>!String(i.external_id||'').startsWith('manual:')&&String(i.institution||i.name||'').toLowerCase().includes(inst)&&Number(i.balance)>0&&/cdb|objetivo/i.test(String(i.name||'')+String(i.subtype||'')));
+    const real=investments.filter(i=>!String(i.external_id||'').startsWith('manual:')&&String(i.institution||i.name||'').toLowerCase().includes(inst)&&Number(i.balance)>0);
     if(real.length)L.push({lvl:'bad',t:`⚠ O <b>${esc(m.institution)}</b> passou a enviar ${real.length>1?'investimentos':'um investimento'} (${real.map(r=>esc(String(r.name).slice(0,30))+' '+money(r.balance)).join(', ')}) e existe um item lançado à mão: <b>${esc(m.name)}</b> (${money(m.balance)}). Pode estar contado duas vezes. Peça para eu remover o item manual.`})}
   return L}
 
