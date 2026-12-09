@@ -152,7 +152,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='112';
+const APP_VERSION='113';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -822,10 +822,11 @@ function forecastHtml(){const now=localToday(),cur=now.slice(0,7),d=Number(now.s
   const ag=monthAgg()[cur];if(!ag)return '';const R=detectRecurring(),left=N-d;
   const fixedExp=R.filter(r=>r.type==='expense'&&r.paid==null&&r.day>d).reduce((s,r)=>s+r.amt,0),incPend=R.filter(r=>r.type==='income'&&r.paid==null&&r.day>d).reduce((s,r)=>s+r.amt,0);
   const recPaid=R.filter(r=>r.type==='expense'&&r.paid!=null).reduce((s,r)=>s+r.paid,0),varSoFar=Math.max(0,ag.expense-ag.extra-recPaid),pace=varSoFar/d,varLeft=pace*left;
-  const expF=ag.expense+fixedExp+varLeft,incF=ag.income+incPend,res=incF-expF,row=(t,v,c)=>`<div class="tx-row"><div><strong>${t}</strong></div><strong class="${c||''}">${v}</strong></div>`;
+  const catNm=id=>(categories.find(c=>c.id===id)||{}).name||'',oneOff=history.filter(t=>t.type==='income'&&String(t.occurred_on).slice(0,7)===cur&&['normal','donation'].includes(t.movement_kind||'normal')&&(t.is_extraordinary||/rescis|fgts/i.test(catNm(t.category_id)))).reduce((s,t)=>s+Number(t.amount),0);
+  const expF=ag.expense+fixedExp+varLeft,incF=ag.income-oneOff+incPend,res=incF-expF,row=(t,v,c)=>`<div class="tx-row"><div><strong>${t}</strong></div><strong class="${c||''}">${v}</strong></div>`;
   return `<details class="panel" style="margin:10px 0"><summary><strong>Previsão do mês</strong> <span class="tiny muted">· ${res>=0?'deve fechar no azul':'deve fechar no vermelho'}: ${money(res)}</span></summary>
-    ${row('Receitas (recebido + esperado)',money(incF),'positive')}${row('Despesas já feitas',money(ag.expense),'negative')}${row('Contas fixas que ainda faltam',money(fixedExp),'negative')}${row('Gasto variável até o dia '+N+' (ritmo de '+money(pace)+'/dia)',money(varLeft),'negative')}
-    ${row('Resultado estimado',money(res),res>=0?'positive':'negative')}<p class="tiny muted">Estimativa: não inclui itens extraordinários nem faturas de cartão (que já entram como gastos no dia da compra).</p></details>`}
+    ${row('Receitas (recebido + esperado)',money(incF),'positive')}${oneOff>0?row('Rescisão/FGTS e outras entradas únicas (fora do resultado)',money(oneOff),'muted'):''}${row('Despesas já feitas',money(ag.expense),'negative')}${row('Contas fixas que ainda faltam',money(fixedExp),'negative')}${row('Gasto variável até o dia '+N+' (ritmo de '+money(pace)+'/dia)',money(varLeft),'negative')}
+    ${row('Resultado estimado',money(res),res>=0?'positive':'negative')}<p class="tiny muted">Estimativa: não inclui itens extraordinários, entradas únicas (rescisão, FGTS), viagens ainda por gastar, nem faturas de cartão (que já entram como gastos no dia da compra).</p></details>`}
 // Assinaturas: cobranças mensais de serviços
 const SUBRE=/netflix|spotify|youtube|google|microsoft|amazon\s*prime|amazonprime|prime video|disney|hbo|max\b|globoplay|deezer|apple|icloud|anthropic|claude|openai|chatgpt|canva|adobe|dropbox|starlink|vercel|github|notion|office|paramount|telecine|premiere|crunchyroll|linkedin|zoom|nordvpn|registrobr|dl\*|assinatura/i;
 function subsList(){const by={},now=localToday(),cut=ym(-4);
