@@ -153,7 +153,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='116';
+const APP_VERSION='117';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -546,7 +546,7 @@ function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=
 
 let faturasPagas={};
 const manualPaid=b=>!!faturasPagas[b.account_id+'|'+b.due_date];
-function billPaid(b){return history.some(t=>t.movement_kind==='card_bill'&&t.account_id===b.account_id&&Math.abs(Number(t.amount)-Number(b.total_amount))<0.01&&String(t.occurred_on)>=addDays(b.due_date,-10))}
+function billPaid(b){return history.some(t=>t.movement_kind==='card_bill'&&(t.account_id===b.account_id||t.type==='expense')&&Math.abs(Number(t.amount)-Number(b.total_amount))<0.01&&String(t.occurred_on)>=addDays(b.due_date,-10)&&String(t.occurred_on)<=addDays(b.due_date,10))}
 function addDays(iso,n){const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
 const bankCash=()=>accounts.filter(a=>a.account_type==='bank_account'&&a.balance!=null).reduce((s,a)=>s+Number(a.balance),0);
 const openBills=()=>cardBills.filter(b=>Number(b.total_amount)>0&&daysTo(b.due_date)>=-1&&!billPaid(b)&&!manualPaid(b)).sort((x,y)=>String(x.due_date).localeCompare(String(y.due_date)));
