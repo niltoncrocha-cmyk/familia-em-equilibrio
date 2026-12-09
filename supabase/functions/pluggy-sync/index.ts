@@ -118,8 +118,10 @@ async function syncFamily(sb, uid, displayName, family) {
       const accData = await pluggyGet(`/accounts?itemId=${encodeURIComponent(c.item_id)}`, key);
       const list = accData.results ?? [];
       // Situação da conexão na Pluggy (ajuda a entender por que não chegam lançamentos).
+      let itInfo: any = null;
       try {
         const it = await pluggyGet(`/items/${encodeURIComponent(c.item_id)}`, key);
+        itInfo = { products: it.products ?? null, statusDetail: it.statusDetail ?? null, lastUpdatedAt: it.lastUpdatedAt ?? null, consentExpiresAt: it.consentExpiresAt ?? null, connector: it.connector?.name ?? null, parameter: it.parameter ? 'sim' : null };
         const parts = list.map((a) => `${a.type === 'CREDIT' ? 'cartão' : 'conta'} saldo ${a.balance ?? '?'}`).join(', ');
         details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): situação ${it.status}/${it.executionStatus ?? '-'} (banco atualizou em ${it.lastUpdatedAt ?? '?'}${it.autoSyncDisabled ? ', sync automático DESLIGADO' : ''})${it.error?.code ? ' erro ' + it.error.code : ''}; ${parts}`);
         // Saúde da conexão: o app avisa quando o banco pede nova autorização.
@@ -340,8 +342,10 @@ async function syncFamily(sb, uid, displayName, family) {
         if (keep.length) del = del.not('external_id', 'in', `(${keep.join(',')})`);
         await del;
         details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): ${rowsInv.length} investimento(s)`);
+        await sb.from('bank_connections').update({ diag: JSON.stringify({ em: new Date().toISOString(), investimentos: rowsInv.length, tipos: inv.map((i) => `${i.type}/${i.subtype ?? '-'}`), item: itInfo }).slice(0, 1500) }).eq('id', c.id);
       } catch (e) {
         details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): investimentos indisponíveis (${String(e?.message || e).slice(0, 120)})`);
+        await sb.from('bank_connections').update({ diag: JSON.stringify({ em: new Date().toISOString(), erro_investimentos: String(e?.message || e).slice(0, 300), item: itInfo }).slice(0, 1500) }).eq('id', c.id);
       }
 
       // Faturas reais do cartão (valor e vencimento informados pelo banco), quando a Pluggy fornece.
