@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='121';
+const APP_VERSION='122';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -271,8 +271,25 @@ function renderWealth(){const el=$('wealthPanel');if(!el)return;
    <h4>Contas</h4>${bankList.map(a=>row(a.name,a.balance,a.owner_name||'')).join('')||'<p class="muted tiny">Sem contas com saldo.</p>'}
    <h4>Investimentos</h4>${Object.entries(invByType).sort((x,y)=>y[1]-x[1]).map(([n,v])=>row(n,v)).join('')||'<p class="muted tiny">Nenhum investimento importado.</p>'}
    <h4>Cartões em aberto</h4>${cards.list.map(({a,shared})=>row(a.name,a.balance,shared?'mesmo limite e valor de outro cartão: contado uma vez':(a.credit_limit?'limite '+money(a.credit_limit):''))).join('')||'<p class="muted tiny">Sem cartões com saldo.</p>'}
-   <p class="tiny muted">Valores informados pelos bancos${(()=>{const d=[...accounts.map(a=>a.balance_updated_at),...investments.map(i=>i.updated_at)].filter(Boolean).sort().pop();return d?' em '+new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''})()}. Se um investimento (como o Rende Fácil) já estiver somado no saldo da conta, o total pode ficar maior que o real.</p></details>`}
+   <p class="tiny muted">Valores informados pelos bancos${(()=>{const d=[...accounts.map(a=>a.balance_updated_at),...investments.map(i=>i.updated_at)].filter(Boolean).sort().pop();return d?' em '+new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''})()}. Se um investimento (como o Rende Fácil) já estiver somado no saldo da conta, o total pode ficar maior que o real.</p></details>
+  <details class="panel" id="wealthHistBox" style="margin-bottom:16px"><summary style="cursor:pointer;font-weight:600">📈 Histórico do patrimônio</summary><div id="wealthHist"><p class="muted tiny">Carregando…</p></div></details>`;try{loadWealthHist()}catch(e){}}
 
+let wealthHistBusy=false;
+async function loadWealthHist(){const box=document.getElementById('wealthHist');if(!box||wealthHistBusy||!client||!family)return;wealthHistBusy=true;
+  try{const r=await client.from('wealth_snapshots').select('snap_at,bank,invest,cards,net,detail').eq('family_id',family).order('snap_at',{ascending:false}).limit(60);
+    const box2=document.getElementById('wealthHist');if(!box2)return;if(r.error)throw r.error;const L=r.data||[];
+    if(!L.length){box2.innerHTML='<p class="muted tiny">O registro começa agora e é gravado a cada mudança nos saldos (conferido de 15 em 15 minutos).</p>';return}
+    const dt=x=>new Date(x).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
+    const sg=v=>(v>=0?'+ ':'− ')+money(Math.abs(v)),cl=v=>v>=0?'positive':'negative';
+    const lines=(a,b)=>{const out=[];for(const k of ['contas','cartoes','invest']){const pm={};(b?.detail?.[k]||[]).forEach(x=>pm[x.n]=Number(x.v));for(const x of (a.detail?.[k]||[])){const was=pm[x.n],d=was==null?Number(x.v):Number(x.v)-was;if(Math.abs(d)>=0.5)out.push({k,n:x.n,d:k==='cartoes'?-d:d,nw:was==null})}}return out};
+    const KN={contas:'Conta',cartoes:'Cartão',invest:'Investimento'};
+    const rows=L.map((s,i)=>{const p=L[i+1];const dn=p?Number(s.net)-Number(p.net):null;
+      const ch=p?lines(s,p).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,4).map(x=>`${KN[x.k]} ${esc(String(x.n).replace(/ S\.A\..*/,'').slice(0,28))}: <span class="${cl(x.d)}">${sg(x.d)}</span>${x.nw?' (novo)':''}`).join(' · '):'';
+      return `<div class="tx-row"><div><strong>${dt(s.snap_at)}</strong>${ch?`<small>${ch}</small>`:''}</div><div style="text-align:right"><strong>${money(Number(s.net))}</strong>${dn!=null?`<br><small class="${cl(dn)}">${sg(dn)}</small>`:''}</div></div>`}).join('');
+    const pts=L.slice().reverse().map(x=>Number(x.net));let spark='';if(pts.length>=2){const mn=Math.min(...pts),mx=Math.max(...pts),W=300,H=60,sp=mx-mn||1;spark=`<svg viewBox="0 0 ${W} ${H}" width="100%" height="60" role="img" aria-label="Evolução do patrimônio" style="display:block;margin:6px 0"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${pts.map((v,i)=>((i/(pts.length-1))*W).toFixed(1)+','+(H-4-((v-mn)/sp)*(H-8)).toFixed(1)).join(' ')}"/></svg>`}
+    box2.innerHTML=`<p class="tiny muted" style="margin:6px 0">Cada linha é um momento em que algum saldo mudou. A variação mostra quanto o total subiu ou desceu e qual conta, cartão ou investimento causou. (Aumento de cartão aparece como queda do patrimônio.)</p>${spark}${rows}`}
+  catch(e){const b=document.getElementById('wealthHist');if(b)b.innerHTML='<p class="muted tiny">Não consegui carregar o histórico: '+esc(e.message||e)+'</p>'}
+  finally{wealthHistBusy=false}}
 // Aba Meses: histórico de qualquer mês e comparativo mês a mês (receitas, despesas e economia).
 // Conta como receita/despesa o mesmo que o painel: movimentos normais e doações (transferências, faturas e aplicações ficam de fora).
 let monthsSel=null;
