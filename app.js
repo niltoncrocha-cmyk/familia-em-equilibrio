@@ -110,6 +110,7 @@ function autoKind(r){const n=String(r.description||'').normalize('NFD').replace(
   if(/rend\w*[\s.]*facil|aplicacao\s*automatica|resgate\s*automatico|aplic\w*\s*(em\s*|de\s*)?(auto|invest|cdb|fundo|poupanca)|resg\w*\s*(em\s*|de\s*)?(auto|invest|cdb|fundo|poupanca)|\b(apl|resg)\.?\s*aut/.test(n))return 'investment';
   if(/(resgate|aplicacao)\s*(rdb|cdb|lci|lca|poupanca|fundo)|rdb|cdb\s*objetivo|objetivo\s*bradesco/.test(n))return 'investment';
   if(/gastos\s*cartao\s*de\s*credito|pagto\.?\s*por\s*deb|pgto\s*cartao/.test(n))return 'card_bill';
+  if(/renda\s*variavel|valor\s*recebido\s*de\s*investimento|(compra|venda)\s*de\s*(acao|acoes|fii|etf|bdr)/.test(n))return 'investment';
   if(/doacao|dizimo|oferta/.test(n))return 'donation';
   return null}
 function dupOf(r){const t=r.suggested_type||'expense';return history.find(h=>h.source!=='bank_import'&&h.type===t&&Number(h.amount)===Number(r.amount)&&Math.abs(new Date(h.occurred_on)-new Date(r.transaction_date))<=2*864e5)}
@@ -153,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='120';
+const APP_VERSION='121';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -239,7 +240,7 @@ function renderInvestments(){const box=$('investmentsContent');if(!box)return;
   const groups={};investments.forEach(i=>{const k=i.type||'OTHER';(groups[k]=groups[k]||[]).push(i)});
   html+=Object.entries(groups).sort((x,y)=>sum(y[1],i=>i.balance)-sum(x[1],i=>i.balance)).map(([k,list])=>{const sub=sum(list,i=>i.balance);
     return `<article class="panel"><div class="panel-heading"><div><h3>${esc(INV_TYPE[k]||k)}</h3><p class="muted">${money(sub)}${total?` · ${Math.round(sub/total*100)}% da carteira`:''}</p></div></div>${list.map(i=>`<div class="tx-row"><div><strong>${esc(i.name)}</strong><small>${esc([i.institution,i.issuer&&i.issuer!==i.institution?i.issuer:null,i.annual_rate!=null?Number(i.annual_rate).toLocaleString('pt-BR',{maximumFractionDigits:2})+'% a.a.':null,i.due_date?'vence '+formatDate(i.due_date):null].filter(Boolean).join(' · '))}</small></div><strong>${money(i.balance)}</strong></div>`).join('')}</article>`}).join('');
-  html+=yieldHtml();
+  html+=bolsaHtml();html+=yieldHtml();
   html+=`<p class="tiny muted">Atualizado em ${last?new Date(last).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'}. Os valores vêm do banco via Open Finance; não entram nas receitas e despesas.</p>`;
   box.innerHTML=html}
 
@@ -394,6 +395,19 @@ function yieldCalc(){const by={};for(const s of snaps)(by[s.external_id]=by[s.ex
     const agg=f=>{const l=iv.filter(f),g=l.reduce((s,x)=>s+x.gain,0),b=l.reduce((s,x)=>s+x.base,0);return l.length?{gain:g,pct:b?g/(b/l.length)*100:0}:null};
     res.push({name:inv.name,balance:Number(inv.balance),n:list.length,last:iv.length?iv[iv.length-1]:null,month:agg(x=>x.to.slice(0,7)===mk),d30:agg(x=>x.to>=d30),all:agg(()=>true),first:list[0]?.ref_date})}
   return res}
+const BOLSA_RE=/renda\s*variavel|valor\s*recebido\s*de\s*investimento|(compra|venda)\s*de\s*(acao|acoes|fii|etf|bdr)/;
+function bolsaHtml(){try{const nz=t=>String(t.description||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const tx=history.filter(t=>BOLSA_RE.test(nz(t)));const eq=investments.filter(i=>['EQUITY','ETF'].includes(i.type));
+  if(!tx.length&&!eq.length)return '';
+  const sum=f=>tx.filter(f).reduce((s,t)=>s+Number(t.amount||0),0),cnt=f=>tx.filter(f).length;
+  const buy=t=>t.type==='expense',sell=t=>t.type==='income'&&/venda/.test(nz(t)),rec=t=>t.type==='income'&&!/venda/.test(nz(t));
+  const comprado=sum(buy),vendido=sum(sell),recebido=sum(rec),atual=eq.reduce((s,i)=>s+Number(i.balance||0),0);
+  const temAtual=eq.length>0,res=(temAtual?atual:0)+vendido+recebido-comprado,pct=comprado>0?res/comprado*100:0;
+  const L=(a,b,c)=>`<div class="tx-row"><div>${a}</div><div style="text-align:right"><strong>${b}</strong>${c?`<br><small class="muted">${c}</small>`:''}</div></div>`;
+  return `<article class="panel"><div class="panel-heading"><div><h3>📈 Bolsa de valores</h3><p class="muted">Quanto entrou e saiu da bolsa, separado do resto das suas contas.</p></div></div>
+    ${L('Total comprado',money(comprado),cnt(buy)+' compra(s)')}${vendido>0?L('Total vendido',money(vendido),cnt(sell)+' venda(s)'):''}${L('Valores recebidos de investimentos',money(recebido),cnt(rec)+' crédito(s): sobras de ordens, dividendos ou proventos')}
+    ${temAtual?L('Valor atual da carteira',money(atual),eq.length+' ativo(s) informado(s) pelo banco'):L('Valor atual da carteira','—','o banco ainda não enviou as posições; só entra aqui quando enviar')}
+    ${temAtual?`<div class="tx-row"><div><strong>Resultado até agora</strong><small class="muted">valor atual + vendas + recebidos − compras</small></div><div style="text-align:right"><strong class="${res>=0?'positive':'negative'}">${res>=0?'+':'−'} ${money(Math.abs(res))}</strong><br><small class="muted">${pct.toLocaleString('pt-BR',{maximumFractionDigits:2})}% sobre o comprado</small></div></div>`:`<p class="tiny muted" style="margin:8px 0 0">O resultado (ganho ou perda) aparece assim que o banco enviar o valor atual das ações. Esses lançamentos não entram nas despesas nem nas receitas do mês.</p>`}</article>`}catch(e){return ''}}
 function yieldHtml(){const r=yieldCalc(),pc=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%',cell=x=>x?`<span class="${x.gain>=0?'positive':'negative'}">${x.gain>=0?'+':'−'} ${money(Math.abs(x.gain))}</span><br><small class="muted">${pc(x.pct)}</small>`:'—';
   const have=r.filter(x=>x.last);
   if(!have.length)return `<article class="panel"><div class="panel-heading"><div><h3>Rendimento</h3><p class="muted">Comecei a registrar o histórico dos seus investimentos hoje. Depois da próxima atualização do banco (o app atualiza sozinho ao abrir, ou toque em <strong>Sincronizar agora</strong>), o rendimento diário e mensal aparece aqui.</p></div></div></article>`;
