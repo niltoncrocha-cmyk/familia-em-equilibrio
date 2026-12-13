@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='123';
+const APP_VERSION='124';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -558,8 +558,9 @@ const fixKey=d=>String(d||'').toUpperCase().replace(/PARC(ELA)?\.?\s*\d+\s*\/\s*
 // Contas que se repetem todo mês (aluguel, consórcio, assinaturas, salário...): aparecem em 2 dos 3 meses anteriores, no máximo ~1 vez por mês.
 function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=[1,2,3].map(k=>{const d=new Date(now.slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-k);return d.toISOString().slice(0,7)});
   const by={};
+  const recKey=t=>{const dm=String(t.description||'').match(/\bDES:?\s+(.+?)\s+\d{1,2}\/\d{2}\b/i);return t.type+'|'+(dm?'P'+dm[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,14):fixKey(t.description))};
   for(const t of history){if(!['normal','donation'].includes(t.movement_kind||'normal'))continue;const m=String(t.occurred_on).slice(0,7);if(m!==cur&&!prevMonths.includes(m))continue;
-    const dm=String(t.description||'').match(/\bDES:?\s+(.+?)\s+\d{1,2}\/\d{2}\b/i),k=t.type+'|'+(dm?'P'+dm[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,14):fixKey(t.description));if(k.length<6)continue;((by[k]=by[k]||{type:t.type,desc:t.description,months:{}}).months[m]=by[k].months[m]||[]).push(t)}
+    const k=recKey(t);if(k.length<6)continue;((by[k]=by[k]||{type:t.type,desc:t.description,months:{}}).months[m]=by[k].months[m]||[]).push(t)}
   const out=[],med=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
   for(const [rk,o] of Object.entries(by)){const pm=prevMonths.filter(m=>o.months[m]);if(pm.length<2)continue;
     // Última parcela já paga (banco informa 12/12, ou a descrição termina em 12/12): não volta no mês seguinte.
@@ -573,7 +574,12 @@ function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=
       days=pm.map(m=>Number(String(o.months[m][0].occurred_on).slice(8,10))),dspread=Math.max(...days)-Math.min(...days);
     const tol=(isFixedCat||nameFix)?0.4:0.02,stable=(t0=>t0)(sums.filter(v=>v>=amt*(1-tol)&&v<=amt*(1+tol)).length>=2)||(o.type==='income'&&nameFix);if(!stable)continue;if(!(isFixedCat||isParc||nameFix||dspread<=3))continue;
     const day=med(pm.map(m=>Number(String(o.months[m][0].occurred_on).slice(8,10)))),paid=o.months[cur]||null,sample=o.months[pm[0]][0];
-    out.push({key:rk,type:o.type,name:sample.description.replace(/\s+/g,' ').trim().slice(0,40),amt:(o.type==='income'&&nameFix&&Math.max(...sums)>amt*1.4)?Math.min(...sums):amt,last:(()=>{const ks=Object.keys(o.months).sort(),k=ks[ks.length-1];return o.months[k].reduce((a,t)=>a+Number(t.amount),0)})(),avg:(()=>{const ps=paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,all=ps!=null?[...sums,ps]:sums;return all.reduce((a,b)=>a+b,0)/all.length})(),nm:pm.length+(paid?1:0),day,paid:paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,card:isCardAcc(sample.account_id),catFixed:isFixedCat,isParc})}
+    out.push({key:rk,type:o.type,name:sample.description.replace(/\s+/g,' ').trim().slice(0,40),amt:(o.type==='income'&&nameFix&&Math.max(...sums)>amt*1.4)?Math.min(...sums):amt,last:(()=>{const ks=Object.keys(o.months).sort(),k=ks[ks.length-1];return o.months[k].reduce((a,t)=>a+Number(t.amount),0)})(),avg:(()=>{const ps=paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,all=ps!=null?[...sums,ps]:sums;return all.reduce((a,b)=>a+b,0)/all.length})(),nm:pm.length+(paid?1:0),day,paid:paid?paid.reduce((s,t)=>s+Number(t.amount),0):null,card:isCardAcc(sample.account_id),catFixed:isFixedCat,isParc,catId:first.category_id||null})}
+  // Mesma conta fixa que o banco passou a descrever de outro jeito (ex.: "BB CONSORCIO" virou "BB Consórcio - Prestação"): se a categoria fixa tem só uma conta prevista e o mês atual tem um lançamento nela, de valor parecido e que não pertence a outra conta fixa, conta como lançada.
+  {const usedIds=new Set(),grp={};out.forEach(r=>{if(r.catFixed&&r.catId)grp[r.catId]=(grp[r.catId]||0)+1});
+   for(const r of out){if(r.paid!=null||!r.catFixed||!r.catId||grp[r.catId]!==1)continue;
+     const c=history.filter(t=>String(t.occurred_on).slice(0,7)===cur&&t.type===r.type&&['normal','donation'].includes(t.movement_kind||'normal')&&t.category_id===r.catId&&!usedIds.has(t.id)&&Math.abs(Number(t.amount)-r.amt)<=r.amt*0.4&&!out.some(o2=>o2.key===recKey(t)));
+     if(c.length){c.forEach(t=>usedIds.add(t.id));r.paid=c.reduce((s,t)=>s+Number(t.amount),0);r.viaCat=true}}}
   return out.sort((a,b)=>a.day-b.day)}
 
 let faturasPagas={};
