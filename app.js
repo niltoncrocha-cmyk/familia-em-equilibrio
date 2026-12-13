@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='122';
+const APP_VERSION='123';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -281,7 +281,8 @@ async function loadWealthHist(){const box=document.getElementById('wealthHist');
     if(!L.length){box2.innerHTML='<p class="muted tiny">O registro começa agora e é gravado a cada mudança nos saldos (conferido de 15 em 15 minutos).</p>';return}
     const dt=x=>new Date(x).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
     const sg=v=>(v>=0?'+ ':'− ')+money(Math.abs(v)),cl=v=>v>=0?'positive':'negative';
-    const lines=(a,b)=>{const out=[];for(const k of ['contas','cartoes','invest']){const pm={};(b?.detail?.[k]||[]).forEach(x=>pm[x.n]=Number(x.v));for(const x of (a.detail?.[k]||[])){const was=pm[x.n],d=was==null?Number(x.v):Number(x.v)-was;if(Math.abs(d)>=0.5)out.push({k,n:x.n,d:k==='cartoes'?-d:d,nw:was==null})}}return out};
+    const keyed=(arr,useId)=>{const m={},cnt={};const list=useId?arr:arr.slice().sort((p,q)=>String(p.n).localeCompare(String(q.n))||Number(q.v)-Number(p.v));for(const x of list){let k;if(useId)k=x.id;else{cnt[x.n]=(cnt[x.n]||0)+1;k=x.n+'#'+cnt[x.n]}m[k]={n:x.n,v:Number(x.v)}}return m};
+    const lines=(a,b)=>{const out=[];for(const k of ['contas','cartoes','invest']){const A=a.detail?.[k]||[],B=b?.detail?.[k]||[],useId=A.every(x=>x.id)&&B.every(x=>x.id),ma=keyed(A,useId),mb=keyed(B,useId);for(const [key,x] of Object.entries(ma)){const was=mb[key]?.v,d=was==null?x.v:x.v-was;if(Math.abs(d)>=0.5)out.push({k,n:x.n,d:k==='cartoes'?-d:d,nw:was==null})}}return out};
     const KN={contas:'Conta',cartoes:'Cartão',invest:'Investimento'};
     const rows=L.map((s,i)=>{const p=L[i+1];const dn=p?Number(s.net)-Number(p.net):null;
       const ch=p?lines(s,p).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,4).map(x=>`${KN[x.k]} ${esc(String(x.n).replace(/ S\.A\..*/,'').slice(0,28))}: <span class="${cl(x.d)}">${sg(x.d)}</span>${x.nw?' (novo)':''}`).join(' · '):'';
