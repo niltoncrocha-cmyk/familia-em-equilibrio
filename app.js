@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='124';
+const APP_VERSION='125';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1223,12 +1223,12 @@ const monthLabel=ym=>_MESES[Number(ym.slice(5,7))-1]+'/'+ym.slice(2,4);
 const isNormalTx=t=>['normal','donation'].includes(t.movement_kind||'normal');
 function goalHtml(){loadMeta();const ym=vmonth(),cur=month()===ym;
   const ts=transactions.filter(t=>String(t.occurred_on).slice(0,7)===ym&&t.type==='expense'&&isNormalTx(t));
-  const total=ts.reduce((s,t)=>s+Number(t.amount),0),extra=ts.filter(t=>t.is_extraordinary).reduce((s,t)=>s+Number(t.amount),0),rec=total-extra;
+  const total=ts.reduce((s,t)=>s+Number(t.amount),0),extra=ts.filter(t=>t.is_extraordinary||isTripTx(t)).reduce((s,t)=>s+Number(t.amount),0),rec=total-extra;
   const pct=metaGasto>0?rec/metaGasto*100:0,color=pct>=100?'#b64d43':pct>=80?'#c98a1b':'#2f8f5b';
   let extraLine='';
   if(cur){const now=localToday(),d=Number(now.slice(8,10)),D=new Date(Number(now.slice(0,4)),Number(now.slice(5,7)),0).getDate(),left=D-d+1,perDay=Math.max(0,(metaGasto-rec)/left),proj=d>0?rec/d*D:rec;
     extraLine=`<p class="tiny muted" style="margin:6px 0 0">${rec>=metaGasto?`<b style="color:#b64d43">Meta do mês já ultrapassada em ${money(rec-metaGasto)}.</b>`:`Você ainda pode gastar <b>${money(metaGasto-rec)}</b> neste mês (${money(perDay)} por dia até o fim).`} No ritmo atual o mês fecha em <b>${money(proj)}</b>.</p>`}
-  const ks=[1,2,3].map(k=>monthAdd(month(),-k)),avg=ks.reduce((s,k)=>s+transactions.filter(t=>String(t.occurred_on).slice(0,7)===k&&t.type==='expense'&&isNormalTx(t)&&!t.is_extraordinary).reduce((a,t)=>a+Number(t.amount),0),0)/3;
+  const ks=[1,2,3].map(k=>monthAdd(month(),-k)),avg=ks.reduce((s,k)=>s+transactions.filter(t=>String(t.occurred_on).slice(0,7)===k&&t.type==='expense'&&isNormalTx(t)&&!t.is_extraordinary&&!isTripTx(t)).reduce((a,t)=>a+Number(t.amount),0),0)/3;
   const cmp=`<p class="tiny muted" style="margin:6px 0 0">Média real dos últimos 3 meses (sem extraordinários): <b>${money(avg)}</b>${planGastoRef?` · o Plano usa <b>${money(planGastoRef)}</b> por mês`:''}.</p>`;
   return `<article class="panel" id="goalPanel"><div class="panel-heading"><div><h3>🎯 Meta de gasto do mês</h3><p class="muted">${esc(monthLabel(ym))}: gasto sem extraordinários${extra?` (mais ${money(extra)} extraordinários)`:''}</p></div><div style="text-align:right"><strong style="font-size:22px">${money(rec)}</strong><br><small class="muted">de ${money(metaGasto)}</small></div></div><div style="height:12px;background:#e9e4d8;border-radius:8px;overflow:hidden"><div style="height:100%;width:${Math.min(100,pct).toFixed(1)}%;background:${color}"></div></div>${extraLine}${cmp}<div class="button-row" style="margin-top:8px;align-items:center"><input id="goalInput" type="number" min="0" step="100" value="${metaGasto}" style="max-width:130px" aria-label="Meta mensal"><button class="secondary compact" type="button" id="goalSave">Alterar meta</button></div></article>`}
 document.addEventListener('click',async e=>{if(!e.target.closest('#goalSave'))return;const v=Number($('goalInput').value);if(!(v>0))return toast('Digite um valor maior que zero.');try{const r=await client.from('family_plan').select('data').eq('family_id',family).maybeSingle();const d=Object.assign({},r.data?.data||{},{metaGasto:v});const u=await client.from('family_plan').upsert({family_id:family,data:d,updated_at:new Date().toISOString()},{onConflict:'family_id'});if(u.error)throw u.error;metaGasto=v;renderExtras();toast('Meta atualizada.')}catch(err){toast('Não salvou: '+(err.message||err))}});
@@ -1276,7 +1276,7 @@ function saldoAlerts(){loadSaldoBase();if(saldoBase===null)return[];const L=[],u
 /* ===== v107: gasto mensal automático = contas fixas (último valor) + cartões (soma das faturas) + variável típico (mediana) ===== */
 function budgetModel(PL){const R=detectRecurring().filter(r=>r.type==='expense'&&!r.isParc).sort((a,b)=>b.last-a.last);
   const now=localToday(),ms=[1,2,3,4,5,6].map(k=>monthAdd(now.slice(0,7),-k)),skip=/imposto|eletr|doac|doaç|viagem|extraord|darf/i,catN=id=>(categories.find(c=>c.id===id)||{}).name||'';
-  const tot=ms.map(m=>history.filter(t=>t.type==='expense'&&String(t.occurred_on).slice(0,7)===m&&isNormalTx(t)&&!(t.installment_total>1)&&!t.is_extraordinary&&!skip.test(catN(t.category_id))).reduce((s,t)=>s+Number(t.amount),0)).filter(x=>x>0).sort((a,b)=>a-b);
+  const tot=ms.map(m=>history.filter(t=>t.type==='expense'&&String(t.occurred_on).slice(0,7)===m&&isNormalTx(t)&&!(t.installment_total>1)&&!t.is_extraordinary&&!isTripTx(t)&&!skip.test(catN(t.category_id))).reduce((s,t)=>s+Number(t.amount),0)).filter(x=>x>0).sort((a,b)=>a-b);
   const med=tot.length?(tot.length%2?tot[(tot.length-1)/2]:(tot[tot.length/2-1]+tot[tot.length/2])/2):0,fixSum=R.reduce((s,r)=>s+r.last,0),fixCard=R.filter(r=>r.card).reduce((s,r)=>s+r.last,0);
   return{R,med,fixSum,fixCard,variavel:Math.max(0,Math.round(med-fixSum)),bills:openBills().reduce((s,b)=>s+Number(b.total_amount),0)}}
 function budgetTotal(b,PL){const t=b.fixSum+b.variavel;return PL.simMeta?Math.min(t,Number(PL.metaGasto)||metaGasto||5000):t}
