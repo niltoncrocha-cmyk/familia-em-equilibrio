@@ -197,13 +197,16 @@ async function syncFamily(sb, uid, displayName, family) {
         if (!txs.length) continue;
 
         // Não reimporta o que já está na fila de revisão (pendente, aprovado ou ignorado).
-        const seen = new Map();
+        const seen = new Map(), instRev = new Map(), instTx = new Map();
         for (const ids of chunk(txs.map((t) => t.id), 100)) {
           const { data: ex, error: ee } = await sb
-            .from('bank_import_review').select('external_transaction_id,bank_status')
+            .from('bank_import_review').select('external_transaction_id,bank_status,installment_number,installment_total')
             .eq('family_id', family).in('external_transaction_id', ids);
           if (ee) throw ee;
-          for (const x of ex ?? []) seen.set(x.external_transaction_id, x.bank_status);
+          for (const x of ex ?? []) { seen.set(x.external_transaction_id, x.bank_status); instRev.set(x.external_transaction_id, `${x.installment_number ?? ''}/${x.installment_total ?? ''}`); }
+          const { data: tx2 } = await sb.from('transactions').select('external_transaction_id,installment_number,installment_total')
+            .eq('family_id', family).in('external_transaction_id', ids);
+          for (const x of tx2 ?? []) instTx.set(x.external_transaction_id, `${x.installment_number ?? ''}/${x.installment_total ?? ''}`);
         }
         const isCard = a.type === 'CREDIT';
         const accId = idOf.get(a.id) ?? null;
@@ -212,8 +215,9 @@ async function syncFamily(sb, uid, displayName, family) {
         for (const t of txs) {
           const ins = instOf(t);
           if (!ins || !seen.has(t.id)) continue;
-          await sb.from('bank_import_review').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
-          await sb.from('transactions').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
+          const want = `${ins[0]}/${ins[1]}`;
+          if (instRev.get(t.id) !== want) await sb.from('bank_import_review').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
+          if (instTx.has(t.id) && instTx.get(t.id) !== want) await sb.from('transactions').update({ installment_number: ins[0], installment_total: ins[1] }).eq('family_id', family).eq('external_transaction_id', t.id);
         }
         // Fatura a que cada compra do cartão pertence (informada pelo banco): permite conferir fatura por fatura sem depender de datas de corte.
         const byBill = new Map();
