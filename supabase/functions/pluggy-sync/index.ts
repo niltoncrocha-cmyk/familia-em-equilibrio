@@ -99,16 +99,20 @@ async function syncFamily(sb, uid, displayName, family) {
     const details = [];
 
     // Pede à Pluggy que busque dados novos nos bancos antes de ler (senão só vem o que ela já tinha guardado).
+    // MeuPluggy não aceita atualização manual (MEU_PLUGGY_ITEM_UPDATE_NOT_ALLOWED): a Pluggy atualiza sozinha. Só espera quem aceitou o pedido.
+    const refreshed = [];
     try {
       await Promise.all(conns.map(async (c) => {
         try {
           const r = await fetch(`${PLUGGY}/items/${encodeURIComponent(c.item_id)}`, { method: 'PATCH', headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' }, body: '{}' });
-          details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): pedido de atualização ao banco → ${r.status}`);
+          if (r.ok) refreshed.push(c);
+          let why = ''; if (!r.ok) { try { why = ' ' + (await r.text()).slice(0, 220); } catch (_) { /* sem corpo */ } }
+          details.push(`${c.institution || 'Banco'} (${c.item_id.slice(0, 8)}): pedido de atualização ao banco → ${r.status}${why}`);
         } catch (_) { /* opcional */ }
       }));
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; refreshed.length && i < 12; i++) {
         await new Promise((r) => setTimeout(r, 5000));
-        const sts = await Promise.all(conns.map((c) => pluggyGet(`/items/${encodeURIComponent(c.item_id)}`, key).then((x) => String(x.status)).catch(() => 'ERR')));
+        const sts = await Promise.all(refreshed.map((c) => pluggyGet(`/items/${encodeURIComponent(c.item_id)}`, key).then((x) => String(x.status)).catch(() => 'ERR')));
         if (!sts.some((x) => x === 'UPDATING' || x === 'LOGIN_IN_PROGRESS')) break;
       }
     } catch (_) { /* a leitura segue mesmo assim */ }
