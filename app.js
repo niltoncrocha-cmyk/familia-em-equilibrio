@@ -38,7 +38,7 @@ async function loadAll(){if(!family){renderFamily();return}const [m,c,a,t,b,cn,r
  client.from('financial_accounts').select('*').eq('family_id',family).eq('active',true).order('name'),
  pageAll(()=>client.from('transactions').select('*,categories!transactions_category_id_fkey(name,kind),family_members!transactions_family_member_fkey(display_name),financial_accounts!transactions_account_id_fkey(name)').eq('family_id',family).gte('occurred_on',new Date(Date.now()-760*864e5).toISOString().slice(0,10)).order('occurred_on',{ascending:false}).order('id')),
  client.from('budgets').select('*,categories(name)').eq('family_id',family).eq('month',month()+'-01'),
- client.from('bank_connections').select('id,institution,last_synced_at,item_status,sync_error,status_checked_at').eq('family_id',family).order('created_at'),
+ client.from('bank_connections').select('id,item_id,owner_name,institution,last_synced_at,item_status,sync_error,status_checked_at').eq('family_id',family).order('created_at'),
  client.from('bank_import_review').select('*').eq('family_id',family).eq('review_status','pending').order('transaction_date',{ascending:false}).limit(200),
  client.from('family_aliases').select('id,name').eq('family_id',family).order('name'),
  pageAll(()=>client.from('transactions').select('id,account_id,description,counterparty,amount,type,category_id,movement_kind,occurred_on,source,is_extraordinary,installment_number,installment_total,created_at').eq('family_id',family).lt('occurred_on',new Date(Date.now()-760*864e5).toISOString().slice(0,10)).order('occurred_on',{ascending:false}).order('id')),
@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='129';
+const APP_VERSION='130';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -268,6 +268,7 @@ function renderWealth(){const el=$('wealthPanel');if(!el)return;
   const row=(n,v,x='')=>`<div class="tx-row"><div><strong>${esc(n)}</strong>${x?`<small>${esc(x)}</small>`:''}</div><strong>${money(v)}</strong></div>`;
   el.innerHTML=`<div class="metric-grid">${card('Saldo em contas',bank,bankList.length+' conta(s) bancária(s)')}${card('Investimentos',inv,investments.length+' aplicação(ões)')}${card('Cartões em aberto',cards.total,cards.list.length+' cartão(ões)')}${card('Total (contas + investimentos − cartões)',net,'Posição atual',net>=0?'highlight':'')}</div>
   <details class="panel" style="margin-bottom:16px"><summary style="cursor:pointer;font-weight:600">Ver detalhes dos saldos</summary>
+   ${(()=>{const P={},get=n=>P[n]=P[n]||{c:0,i:0,k:0};bankList.forEach(a=>{get(a.owner_name||'Sem dono').c+=Number(a.balance)||0});investments.forEach(i=>{const o=(connections.find(c=>c.item_id===i.item_id)||{}).owner_name||'Sem dono';get(o).i+=Number(i.balance)||0});cards.list.forEach(({a,shared})=>{if(!shared)get(a.owner_name||'Sem dono').k+=Number(a.balance)||0});const ks=Object.keys(P);return ks.length>1?'<h4>De cada um (o dinheiro é da família, isto só separa onde está)</h4>'+ks.sort().map(n=>row(n,P[n].c+P[n].i-P[n].k,'contas '+money(P[n].c)+' · investimentos '+money(P[n].i)+' · cartões '+money(P[n].k))).join(''):''})()}
    <h4>Contas</h4>${bankList.map(a=>row(a.name,a.balance,a.owner_name||'')).join('')||'<p class="muted tiny">Sem contas com saldo.</p>'}
    <h4>Investimentos</h4>${Object.entries(invByType).sort((x,y)=>y[1]-x[1]).map(([n,v])=>row(n,v)).join('')||'<p class="muted tiny">Nenhum investimento importado.</p>'}
    <h4>Cartões em aberto</h4>${cards.list.map(({a,shared})=>row(a.name,a.balance,shared?'mesmo limite e valor de outro cartão: contado uma vez':(a.credit_limit?'limite '+money(a.credit_limit):''))).join('')||'<p class="muted tiny">Sem cartões com saldo.</p>'}
