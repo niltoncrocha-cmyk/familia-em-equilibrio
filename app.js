@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='128';
+const APP_VERSION='129';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1117,15 +1117,16 @@ function adjustExtras(PL,D,calc,pur){const box=document.getElementById('adjustEx
   const pm=new Map();for(const t of tx){if(!(t.installment_total>1))continue;const k=String(t.description)+'|'+t.installment_total+'|'+t.account_id,o=pm.get(k);if(!o||t.installment_number>o.installment_number)pm.set(k,t)}
   const aVencer=[...pm.values()].reduce((s,t)=>s+Math.max(0,t.installment_total-t.installment_number)*Number(t.amount),0),nParc=[...pm.values()].filter(t=>t.installment_total>t.installment_number).length;
   const gasto=gastoPago+aVencer,rest=teto-gasto,pct=Math.min(100,gasto/Math.max(1,teto)*100);
-  const today=new Date(Date.now()-4*3600e3).toISOString().slice(0,10),ini='2026-12-11',fim='2026-12-20';
+  const today=new Date(Date.now()-4*3600e3).toISOString().slice(0,10),ini='2026-12-11',fim='2026-12-19';
   const dd=(x,y)=>Math.round((new Date(y+'T12:00:00Z')-new Date(x+'T12:00:00Z'))/864e5);
   const diasRest=today<ini?dd(ini,fim)+1:Math.max(1,dd(today,fim)+1);
   const cor=pct>=100?'var(--red)':pct>=80?'#e8742a':'var(--green2)';
   const brd=iso=>String(iso).slice(8,10)+'/'+String(iso).slice(5,7);
-  const viagem=`<article class="panel"><h3>✈ Painel da viagem (Paraty, 11 a 20/12)</h3><p class="tiny muted">Soma os lançamentos das categorias "Viagem" (hotel, combustível, passeios, refeições) contra o seu teto de ${money(teto)}. O teto pode ser alterado em "Seus números".</p>
+  const viagem=`<article class="panel"><h3>✈ Painel da viagem (Paraty, 11 a 19/12)${today>=fim?' · encerrada':''}</h3><p class="tiny muted">Soma os lançamentos das categorias "Viagem" (hotel, combustível, passeios, refeições) contra o seu teto de ${money(teto)}. O teto pode ser alterado em "Seus números".</p>
   <div class="metric-grid"><div class="metric"><span>Gasto até agora</span><strong>${money(gasto)}</strong><small>${Math.round(pct)}% do teto${aVencer>0?' · inclui '+money(aVencer)+' de parcelas a vir':''}</small></div><div class="metric ${rest<0?'':'highlight'}"><span>Ainda pode gastar</span><strong>${money(Math.max(0,rest))}</strong><small>${rest<0?'passou '+money(-rest)+' do teto':'até o teto'}</small></div><div class="metric"><span>Por dia ${today<ini?'(10 dias)':'(dias que faltam)'}</span><strong>${money(Math.max(0,rest)/diasRest)}</strong><small>${diasRest} dia(s)</small></div></div>
   <div class="bar-track" style="margin:10px 0"><div class="bar-fill" style="width:${pct}%;background:${cor}"></div></div>
   ${aVencer>0?`<p class="tiny muted" style="margin:0 0 6px">Já lançado: ${money(gastoPago)} · Parcelas que ainda vão cair nas próximas faturas: ${money(aVencer)} (${nParc} compra${nParc>1?'s':''} parcelada${nParc>1?'s':''}). O banco envia uma parcela por mês; o painel já conta as que faltam.</p>`:''}
+  ${today>=fim?'<p class="tiny muted" style="margin:0 0 6px">Viagem encerrada. Compras no cartão e Pix ainda podem chegar do banco nos próximos dias: aprove como <b>Viagem 2026</b> para entrarem neste painel e ficarem fora da meta do mês.</p>':''}
   <p style="font-size:13px;line-height:1.5">${pct>=100?'O teto foi atingido. Daqui para frente, só o essencial.':pct>=80?'Passou de 80% do teto. Vale segurar passeios e refeições mais caras.':'Dentro do planejado. Lance as notas da viagem no app para este painel acompanhar.'}</p>
   ${tx.length?'<div class="tiny muted" style="margin-top:6px">Últimos lançamentos</div>'+tx.slice(0,8).map(t=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;border-bottom:1px solid var(--line,#0001)"><span>${brd(t.occurred_on)} · ${esc(String(t.description||t.counterparty||'').slice(0,40))}</span><strong>${money(t.amount)}</strong></div>`).join(''):'<p class="tiny muted">Ainda não há lançamentos em categorias "Viagem".</p>'}</article>`;
   // 2) calendário de caixa
