@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='132';
+const APP_VERSION='133';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -612,16 +612,16 @@ function alertsList(){const L=[],ob=openBills();
   // 3) Orçamento perto do limite
   const spend=monthTx().filter(t=>t.type==='expense');
   for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;
-    if(p>=100)L.push({lvl:'bad',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> estourou: ${money(used)} de ${money(lim2)} (${Math.round(p)}%).`});
-    else if(p>=80)L.push({lvl:'warn',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> em ${Math.round(p)}%: ${money(used)} de ${money(lim2)}.`})}
+    // Só avisa quando passou do limite (até 100% está dentro do planejado)
+    if(used>lim2+0.005)L.push({lvl:'bad',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> estourou: ${money(used)} de ${money(lim2)} (${Math.round(p)}%), ${money(used-lim2)} acima do limite.`})}
   return L}
 function renderAlerts(){const box=$('alertsBox');if(!box)return;const L=alertsList().concat(anomalies());
-  // Orçamentos que ainda estão abaixo de 80% (os de 80% para cima já aparecem na lista de atenção)
+  // Orçamentos dentro do limite (até 100%); só os que passaram do limite aparecem em Atenção
   let okHtml='';
   try{const spend=monthTx().filter(t=>t.type==='expense'),ok=[];
-    for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;if(p<80)ok.push({n:b.categories?.name||'categoria',used,lim2,p})}
+    for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;if(used<=lim2+0.005)ok.push({n:b.categories?.name||'categoria',used,lim2,p})}
     ok.sort((a,b)=>b.p-a.p);
-    if(ok.length)okHtml=`<details style="margin-top:10px"><summary class="tiny" style="cursor:pointer"><strong>✅ Dentro do orçamento (${ok.length})</strong> <span class="muted">· sobram ${money(ok.reduce((s,x)=>s+x.lim2-x.used,0))}</span></summary>${ok.map(x=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid #2f8f5b"><b>${esc(x.n)}</b> em ${Math.round(x.p)}%: ${money(x.used)} de ${money(x.lim2)} <span class="muted">(sobram ${money(x.lim2-x.used)})</span></p>`).join('')}</details>`}catch(e){}
+    if(ok.length)okHtml=`<details style="margin-top:10px"><summary class="tiny" style="cursor:pointer"><strong>✅ Dentro do orçamento (${ok.length})</strong> <span class="muted">· toque para ver</span></summary>${ok.map(x=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid #2f8f5b"><b>${esc(x.n)}</b> em ${Math.round(x.p)}%: ${money(x.used)} de ${money(x.lim2)} <span class="muted">(sobram ${money(x.lim2-x.used)})</span></p>`).join('')}</details>`}catch(e){}
   box.innerHTML=(L.length||okHtml)?`<div class="panel" style="margin:10px 0;padding:10px 14px"><strong>${L.length?'Atenção':'Orçamentos'}</strong>${L.map(a=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid ${a.lvl==='bad'?'#b3402a':'#c5a45b'}">${a.t}</p>`).join('')}${okHtml}</div>`:''}
 
 function fixedHtml(){const R=detectRecurring();if(!R.length)return '';const mm=localToday().slice(0,7),exp=R.filter(r=>r.type==='expense'),inc=R.filter(r=>r.type==='income');
