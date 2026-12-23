@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='131';
+const APP_VERSION='132';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -616,7 +616,13 @@ function alertsList(){const L=[],ob=openBills();
     else if(p>=80)L.push({lvl:'warn',t:`Orçamento de <b>${esc(b.categories?.name||'categoria')}</b> em ${Math.round(p)}%: ${money(used)} de ${money(lim2)}.`})}
   return L}
 function renderAlerts(){const box=$('alertsBox');if(!box)return;const L=alertsList().concat(anomalies());
-  box.innerHTML=L.length?`<div class="panel" style="margin:10px 0;padding:10px 14px"><strong>Atenção</strong>${L.map(a=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid ${a.lvl==='bad'?'#b3402a':'#c5a45b'}">${a.t}</p>`).join('')}</div>`:''}
+  // Orçamentos que ainda estão abaixo de 80% (os de 80% para cima já aparecem na lista de atenção)
+  let okHtml='';
+  try{const spend=monthTx().filter(t=>t.type==='expense'),ok=[];
+    for(const b of budgets){const lim2=Number(b.amount);if(!(lim2>0))continue;const used=spend.filter(t=>t.category_id===b.category_id&&(!b.member_user_id||t.member_user_id===b.member_user_id)).reduce((s,t)=>s+Number(t.amount),0),p=used/lim2*100;if(p<80)ok.push({n:b.categories?.name||'categoria',used,lim2,p})}
+    ok.sort((a,b)=>b.p-a.p);
+    if(ok.length)okHtml=`<details style="margin-top:10px"><summary class="tiny" style="cursor:pointer"><strong>✅ Dentro do orçamento (${ok.length})</strong> <span class="muted">· sobram ${money(ok.reduce((s,x)=>s+x.lim2-x.used,0))}</span></summary>${ok.map(x=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid #2f8f5b"><b>${esc(x.n)}</b> em ${Math.round(x.p)}%: ${money(x.used)} de ${money(x.lim2)} <span class="muted">(sobram ${money(x.lim2-x.used)})</span></p>`).join('')}</details>`}catch(e){}
+  box.innerHTML=(L.length||okHtml)?`<div class="panel" style="margin:10px 0;padding:10px 14px"><strong>${L.length?'Atenção':'Orçamentos'}</strong>${L.map(a=>`<p class="tiny" style="margin:6px 0;padding-left:8px;border-left:3px solid ${a.lvl==='bad'?'#b3402a':'#c5a45b'}">${a.t}</p>`).join('')}${okHtml}</div>`:''}
 
 function fixedHtml(){const R=detectRecurring();if(!R.length)return '';const mm=localToday().slice(0,7),exp=R.filter(r=>r.type==='expense'),inc=R.filter(r=>r.type==='income');
   const row=r=>`<div class="tx-row"><div><strong>${esc(r.name)}</strong><small>costuma cair dia ${r.day}${r.card?' · no cartão':''}</small></div><div style="text-align:right"><strong>${money(r.paid??r.amt)}</strong><br><small class="${r.paid!=null?'positive':'muted'}">${r.paid!=null?'✓ já lançado':'ainda não lançado'}</small>${r.paid==null?`<br><button class="link" data-dis="${esc(r.key)}" data-nm="${esc(r.name)}" style="font-size:12px;background:none;border:0;color:#b64d43;padding:2px 0;cursor:pointer">não vai se repetir</button>`:''}</div></div>`;
