@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='137';
+const APP_VERSION='138';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -584,7 +584,7 @@ const fixKey=d=>String(d||'').toUpperCase().replace(/PARC(ELA)?\.?\s*\d+\s*\/\s*
 // Contas que se repetem todo mês (aluguel, consórcio, assinaturas, salário...): aparecem em 2 dos 3 meses anteriores, no máximo ~1 vez por mês.
 function detectRecurring(){const now=localToday(),cur=now.slice(0,7),prevMonths=[1,2,3].map(k=>{const d=new Date(now.slice(0,7)+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-k);return d.toISOString().slice(0,7)});
   const by={};
-  const recKey=t=>{const dm=String(t.description||'').match(/\bDES:?\s+(.+?)\s+\d{1,2}\/\d{2}\b/i);return t.type+'|'+(dm?'P'+dm[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,14):fixKey(t.description))};
+  const recKey=t=>{if(/BB\s*CONS[OÓ]RCIO/i.test(String(t.description||'')))return t.type+'|BBCONSORCIO';const dm=String(t.description||'').match(/\bDES:?\s+(.+?)\s+\d{1,2}\/\d{2}\b/i);return t.type+'|'+(dm?'P'+dm[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,14):fixKey(t.description))};
   for(const t of history){if(!['normal','donation'].includes(t.movement_kind||'normal'))continue;const m=String(t.occurred_on).slice(0,7);if(m!==cur&&!prevMonths.includes(m))continue;
     const k=recKey(t);if(k.length<6)continue;((by[k]=by[k]||{type:t.type,desc:t.description,months:{}}).months[m]=by[k].months[m]||[]).push(t)}
   const out=[],med=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
