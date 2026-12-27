@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='136';
+const APP_VERSION='137';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -408,6 +408,18 @@ async function autoSync(){if(autoSynced||!connections.length)return;autoSynced=t
   try{const{error}=await client.functions.invoke('pluggy-sync');if(!error)await loadAll()}catch(e){}}
 let rendBase=null;
 function loadRendBase(){if(rendBase!==null||!client||!family)return;rendBase=[];client.from('family_plan').select('data').eq('family_id',family).maybeSingle().then(r=>{rendBase=(r.data&&r.data.data&&r.data.data.rendBase)||[];if(rendBase.length){try{renderWealth()}catch(_){}}}).catch(()=>{})}
+let parcTeto=null;
+function loadParcTeto(){if(parcTeto!==null||!client||!family)return;parcTeto={};client.from('family_plan').select('data').eq('family_id',family).maybeSingle().then(r=>{parcTeto=(r.data&&r.data.data&&r.data.data.parcTeto)||{};try{renderAlerts()}catch(_){}}).catch(()=>{})}
+// Parcelas já assumidas: projeta mês a mês o que ainda vai cair (uma parcela por mês, a partir da última vista)
+function parcProj(){const ymI=d=>{const x=String(d).slice(0,7).split('-');return (+x[0])*12+(+x[1])-1},iY=i=>Math.floor(i/12)+'-'+String(i%12+1).padStart(2,'0');
+  const last=new Map();for(const t of history){if(t.type!=='expense'||!(t.installment_total>1)||t.movement_kind&&t.movement_kind!=='normal')continue;const k=Number(t.amount).toFixed(2)+'|'+t.installment_total+'|'+t.account_id,o=last.get(k);if(!o||t.installment_number>o.n)last.set(k,{n:t.installment_number,idx:ymI(t.occurred_on),amt:Number(t.amount),tot:t.installment_total})}
+  const cur=ymI(localToday()),sched={};for(const o of last.values()){const left=o.tot-(o.n+(cur-o.idx));for(let j=1;j<=left;j++){const k=iY(cur+j);sched[k]=(sched[k]||0)+o.amt}}return sched}
+function parcAlerts(){loadParcTeto();const L=[],P=parcProj(),T=parcTeto||{},pad=Number(T._padrao)||600,tol=150,cur=localToday().slice(0,7);
+  const keys=Object.keys(P).filter(k=>k>cur).sort().slice(0,3);
+  for(const k of keys){const lim=Number(T[k])||pad;if(P[k]>lim+tol){const [y,m]=k.split('-');L.push({lvl:'warn',t:`🧾 Parcelas de <b>${MES(k+'-15')}</b>: ${money(P[k])}, acima do previsto (${money(lim)}). Teve compra parcelada nova além do plano. Meta: cair abaixo de ${money(pad)} por mês.`})}}
+  const lim7=addDays(localToday(),-10),seen=new Set();
+  for(const t of history){if(t.type!=='expense'||!(t.installment_total>1)||Number(t.installment_number)!==1||String(t.occurred_on)<lim7)continue;const tot=Number(t.amount)*t.installment_total;if(tot>=500||seen.has(t.description))continue;seen.add(t.description);L.push({lvl:'warn',t:`🧾 "${esc(t.description)}" foi parcelada em ${t.installment_total}x de ${money(t.amount)} (total ${money(tot)}). Abaixo de R$ 500 o ideal é pagar na fatura, sem parcelar.`})}
+  return L}
 // Ganho total desde o início das aplicações, por banco: BB = histórico informado (rendBase) + variação desde então; Bradesco e Nubank = saldo menos valor aplicado.
 function totalSinceStart(have){loadRendBase();const rows=[];
   for(const b of (rendBase||[])){const bal=investments.filter(i=>String(i.item_id||'').startsWith(b.itemPrefix)&&i.type==='MUTUAL_FUND').reduce((s,i)=>s+(Number(i.balance)||0),0);
@@ -609,6 +621,7 @@ function alertsList(){const L=[],ob=openBills();
   for(const b of soon){const n=daysTo(b.due_date);L.push({lvl:n<=1?'bad':'warn',t:`Fatura ${esc(accName(b.account_id))} ${n<=0?'vence hoje':n===1?'vence amanhã':'vence em '+n+' dias'} (${formatDate(b.due_date)}): <b>${money(b.total_amount)}</b> <button type="button" data-paid="${b.account_id}|${b.due_date}" style="font-size:12px;margin-left:6px;padding:2px 8px;border:1px solid #0003;border-radius:10px;background:none;cursor:pointer">já paguei</button>`})}
   for(const b of cardBills.filter(b=>manualPaid(b)&&!billPaid(b)&&Number(b.total_amount)>0&&daysTo(b.due_date)>=-15))L.push({lvl:'warn',t:`⏳ Fatura ${esc(accName(b.account_id))} (${formatDate(b.due_date)}): <b>${money(b.total_amount)}</b> marcada por você como paga, mas o banco ainda não enviou a baixa. O aviso some quando o pagamento chegar.`});
   if(soon.length){const tot=soon.reduce((s,b)=>s+Number(b.total_amount),0),cash=bankCash();if(cash<tot)L.push({lvl:'bad',t:`O saldo em contas (${money(cash)}) não cobre as faturas dos próximos dias (${money(tot)}).`})}
+  try{for(const x of parcAlerts())L.push(x)}catch(e){}
   // 2) Créditos no cartão e lançamentos repetidos
   const cr=reviews.filter(r=>isCardAcc(r.account_id)&&!r.suggested_type&&r.suggested_movement!=='card_bill'&&autoKind(r)!=='card_bill');
   {const aw=transactions.filter(t=>t.awaiting_bank&&String(t.occurred_on)<=addDays(localToday(),-7));if(aw.length)L.push({lvl:'warn',t:`${aw.length} nota(s) lançada(s) há mais de 7 dias ainda sem a compra correspondente no banco (${money(aw.reduce((s,t)=>s+Number(t.amount),0))}): ${aw.slice(0,3).map(t=>esc(t.description)).join(', ')}. Se foi paga em dinheiro ou em outra conta, marque como paga.`})}
