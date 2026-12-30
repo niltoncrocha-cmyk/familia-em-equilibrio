@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='139';
+const APP_VERSION='140';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -428,12 +428,12 @@ function totalSinceStart(have){loadRendBase();const rows=[];if(rendBase===null)r
   for(const [nome,pref] of [['Bradesco (CDB)','41120dc2'],['Nubank (CDBs)','c35cd789']]){const l=have.filter(x=>x.ini&&String(x.item||'').startsWith(pref));if(l.length)rows.push({nome,gain:l.reduce((s,x)=>s+x.ini.gain,0),desde:'desde a aplicação atual'})}
   return{rows,gain:rows.reduce((s,x)=>s+x.gain,0)}}
 function yieldCalc(){const by={};for(const s of snaps)(by[s.external_id]=by[s.external_id]||[]).push(s);
-  const mk=month(),d30=new Date(Date.now()-30*864e5).toISOString().slice(0,10),res=[];
+  const mk=month(),d30=new Date(Date.now()-30*864e5).toISOString().slice(0,10),d7=new Date(Date.now()-7*864e5).toISOString().slice(0,10),res=[];
   for(const [id,list] of Object.entries(by)){const iv=[];for(let i=1;i<list.length;i++){const p=list[i-1],c=list[i],pp=p.balance/p.quantity,cp=c.balance/c.quantity;
       iv.push({to:c.ref_date,from:p.ref_date,base:p.quantity*pp,gain:p.quantity*(cp-pp),days:Math.max(1,Math.round((new Date(c.ref_date)-new Date(p.ref_date))/864e5))})}
     const inv=investments.find(x=>x.external_id===id);if(!inv||!(Number(inv.balance)>0))continue;
     const agg=f=>{const l=iv.filter(f),g=l.reduce((s,x)=>s+x.gain,0),b=l.reduce((s,x)=>s+x.base,0);return l.length?{gain:g,pct:b?g/(b/l.length)*100:0}:null};
-    res.push({name:inv.name,item:inv.item_id,balance:Number(inv.balance),n:list.length,last:iv.length?iv[iv.length-1]:null,month:agg(x=>x.to.slice(0,7)===mk),d30:agg(x=>x.to>=d30),all:agg(()=>true),first:list[0]?.ref_date,ini:(Number(inv.amount_invested)>0&&!['EQUITY','ETF','MUTUAL_FUND'].includes(inv.type))?{gain:Number(inv.balance)-Number(inv.amount_invested),base:Number(inv.amount_invested)}:null})}
+    res.push({name:inv.name,item:inv.item_id,balance:Number(inv.balance),n:list.length,last:iv.length?iv[iv.length-1]:null,month:agg(x=>x.to.slice(0,7)===mk),d30:agg(x=>x.to>=d30),d7:agg(x=>x.to>=d7),all:agg(()=>true),first:list[0]?.ref_date,ini:(Number(inv.amount_invested)>0&&!['EQUITY','ETF','MUTUAL_FUND'].includes(inv.type))?{gain:Number(inv.balance)-Number(inv.amount_invested),base:Number(inv.amount_invested)}:null})}
   return res}
 const BOLSA_RE=/renda\s*variavel|valor\s*recebido\s*de\s*investimento|(compra|venda)\s*de\s*(acao|acoes|fii|etf|bdr)/;
 function bolsaHtml(){try{const nz=t=>String(t.description||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -456,7 +456,7 @@ function yieldHtml(){const r=yieldCalc(),pc=v=>v.toLocaleString('pt-BR',{minimum
   const ini=(()=>{const l=have.map(x=>x.ini).filter(Boolean);return{n:l.length,gain:l.reduce((s,x)=>s+x.gain,0),base:l.reduce((s,x)=>s+x.base,0)}})();
   const lastT=(()=>{const l=have.map(x=>x.last);const g=l.reduce((s,x)=>s+x.gain,0),b=l.reduce((s,x)=>s+x.base,0);return{gain:g,pct:b?g/b*100:0,to:l.map(x=>x.to).sort().pop(),days:Math.max(...l.map(x=>x.days))}})();
   return `<article class="panel"><div class="panel-heading"><div><h3>Rendimento</h3><p class="muted">Ganho real das aplicações, sem contar o dinheiro que você colocou ou tirou. Registro desde ${formatDate(r.map(x=>x.first).filter(Boolean).sort()[0])}.</p></div></div>
-  <div class="metric-grid"><article class="metric"><span>Último período</span><strong class="${lastT.gain>=0?'positive':'negative'}">${lastT.gain>=0?'+':'−'} ${money(Math.abs(lastT.gain))}</strong><small>${pc(lastT.pct)} · até ${formatDate(lastT.to)}${lastT.days>1?' ('+lastT.days+' dias)':''}</small></article>
+  <div class="metric-grid"><article class="metric"><span>Últimos 7 dias</span><strong class="${(tot('d7')||lastT).gain>=0?'positive':'negative'}">${(tot('d7')||lastT).gain>=0?'+':'−'} ${money(Math.abs((tot('d7')||lastT).gain))}</strong><small>${pc((tot('d7')||lastT).pct)} · até ${formatDate(lastT.to)}</small></article>
   <article class="metric"><span>No mês</span><strong>${tot('month')?(tot('month').gain>=0?'+':'−')+' '+money(Math.abs(tot('month').gain)):'—'}</strong><small>${tot('month')?pc(tot('month').pct):'Sem dados no mês'}</small></article>
   <article class="metric"><span>Últimos 30 dias</span><strong>${tot('d30')?(tot('d30').gain>=0?'+':'−')+' '+money(Math.abs(tot('d30').gain)):'—'}</strong><small>${tot('d30')?pc(tot('d30').pct):'—'}</small></article>
   ${tsAll.rows.length?`<article class="metric"><span>Total desde o início</span><strong class="${tsAll.gain>=0?'positive':'negative'}">${tsAll.gain>=0?'+':'−'} ${money(Math.abs(tsAll.gain))}</strong><small>soma de tudo que rendeu desde o início das aplicações</small></article>`:''}</div>
