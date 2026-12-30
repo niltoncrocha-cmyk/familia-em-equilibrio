@@ -154,7 +154,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='138';
+const APP_VERSION='139';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -406,8 +406,8 @@ async function snapshotInvestments(){if(snapBusy||!family||!investments.length)r
 async function autoSync(){if(autoSynced||!connections.length)return;autoSynced=true;
   const old=connections.some(c=>!c.last_synced_at||Date.now()-new Date(c.last_synced_at)>6*36e5);if(!old)return;
   try{const{error}=await client.functions.invoke('pluggy-sync');if(!error)await loadAll()}catch(e){}}
-let rendBase=null;
-function loadRendBase(){if(rendBase!==null||!client||!family)return;rendBase=[];client.from('family_plan').select('data').eq('family_id',family).maybeSingle().then(r=>{rendBase=(r.data&&r.data.data&&r.data.data.rendBase)||[];if(rendBase.length){try{renderWealth()}catch(_){}}}).catch(()=>{})}
+let rendBase=null,rendBaseBusy=false;
+function loadRendBase(){if(rendBase!==null||rendBaseBusy||!client||!family)return;rendBaseBusy=true;const retry=()=>{rendBaseBusy=false;setTimeout(loadRendBase,5000)};client.from('family_plan').select('data').eq('family_id',family).maybeSingle().then(r=>{if(r.error)return retry();rendBaseBusy=false;rendBase=(r.data&&r.data.data&&r.data.data.rendBase)||[];try{renderWealth()}catch(_){}}).catch(retry)}
 let parcTeto=null;
 function loadParcTeto(){if(parcTeto!==null||!client||!family)return;parcTeto={};client.from('family_plan').select('data').eq('family_id',family).maybeSingle().then(r=>{parcTeto=(r.data&&r.data.data&&r.data.data.parcTeto)||{};try{renderAlerts()}catch(_){}}).catch(()=>{})}
 // Parcelas já assumidas: projeta mês a mês o que ainda vai cair (uma parcela por mês, a partir da última vista)
@@ -421,7 +421,7 @@ function parcAlerts(){loadParcTeto();const L=[],P=parcProj(),T=parcTeto||{},pad=
   for(const t of history){if(t.type!=='expense'||!(t.installment_total>1)||Number(t.installment_number)!==1||String(t.occurred_on)<lim7)continue;const tot=Number(t.amount)*t.installment_total;if(tot>=500||seen.has(t.description))continue;seen.add(t.description);L.push({lvl:'warn',t:`🧾 "${esc(t.description)}" foi parcelada em ${t.installment_total}x de ${money(t.amount)} (total ${money(tot)}). Abaixo de R$ 500 o ideal é pagar na fatura, sem parcelar.`})}
   return L}
 // Ganho total desde o início das aplicações, por banco: BB = histórico informado (rendBase) + variação desde então; Bradesco e Nubank = saldo menos valor aplicado.
-function totalSinceStart(have){loadRendBase();const rows=[];
+function totalSinceStart(have){loadRendBase();const rows=[];if(rendBase===null)return{rows,gain:0};
   for(const b of (rendBase||[])){const bal=investments.filter(i=>String(i.item_id||'').startsWith(b.itemPrefix)&&i.type==='MUTUAL_FUND').reduce((s,i)=>s+(Number(i.balance)||0),0);
     const flows=history.filter(t=>t.account_id===b.conta&&t.movement_kind==='investment'&&String(t.occurred_on)>b.ate).reduce((s,t)=>s+(t.type==='expense'?Number(t.amount):-Number(t.amount)),0);
     rows.push({nome:b.nome,gain:Number(b.ganho)+(bal-Number(b.saldoFinal)-flows),desde:'desde '+formatDate(b.desde)})}
