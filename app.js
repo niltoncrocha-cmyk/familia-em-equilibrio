@@ -22,7 +22,7 @@ function showApp(){ $('authView').classList.add('hidden');$('appView').classList
 function openDialog(id){$(id).showModal()}
 function closeDialog(id){$(id).close()}
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeDialog(b.dataset.close)));
-function navigate(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$(page+'Page').classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===page));$('pageTitle').textContent=({dashboard:'Visão geral',transactions:'Lançamentos',cards:'Contas e cartões',budgets:'Orçamentos',insights:'Vilões financeiros',investments:'Investimentos',months:'Meses e comparativo',evolution:'Evolução do ano',prices:'Preços e notas',adjust:'Plano de ajuste',business:'Ideias de negócio',family:'Família',plan:'Planejamento'})[page]||'Visão geral';if(page==='insights')renderInsights();if(page==='evolution')renderEvolution();if(page==='prices')renderPrices();if(page==='adjust')renderAdjust();if(page==='business')renderBusiness()}
+function navigate(page){if(page==='adjust'||page==='evolution')page='plan';document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$(page+'Page').classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===page));$('pageTitle').textContent=({dashboard:'Visão geral',transactions:'Lançamentos',cards:'Contas e cartões',budgets:'Orçamentos',insights:'Vilões financeiros',investments:'Investimentos',months:'Meses e comparativo',evolution:'Evolução do ano',prices:'Preços e notas',adjust:'Plano de ajuste',business:'Ideias de negócio',family:'Família',plan:'Planejamento'})[page]||'Visão geral';if(page==='insights')renderInsights();if(page==='plan'){renderEvolution();renderAdjust();applyPlanTabs()}if(page==='prices')renderPrices();if(page==='business')renderBusiness()}
 document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
 document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.goto)));
 $('quickAdd').onclick=$('newTransaction').onclick=()=>{prepareTransactionForm();openDialog('transactionDialog')};$('newAccount').onclick=()=>{prepareMemberSelect('accountOwner');openDialog('accountDialog')};$('newBudget').onclick=()=>{prepareBudgetForm();openDialog('budgetDialog')};$('logoutBtn').onclick=async()=>{if(client)await client.auth.signOut();session=null;showAuth()};
@@ -160,7 +160,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='144';
+const APP_VERSION='145';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -956,7 +956,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('#irCsv'))return;cons
   for(const [g,a] of [['Saúde',it.saude],['Educação',it.edu]])for(const t of [...a].sort((x,y)=>String(x.occurred_on).localeCompare(String(y.occurred_on))))rows.push([g,t.occurred_on,t.description,String(Number(t.amount).toFixed(2)).replace('.',','),(txFiles[t.id]||[]).length?'Sim':'Não']);
   const csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='imposto-de-renda-'+IRYEAR+'.csv';document.body.appendChild(a);a.click();a.remove()});
 // Abrir direto na tela indicada pelo aviso do celular
-function goParam(){try{const g=new URLSearchParams(location.search).get('go');if(g&&$(g+'Page'))navigate(g)}catch(_){}}
+function goParam(){try{const g=new URLSearchParams(location.search).get('go');if(g&&(g==='adjust'||g==='evolution'||$(g+'Page')))navigate(g)}catch(_){}}
 try{navigator.serviceWorker&&navigator.serviceWorker.addEventListener('message',e=>{const g=e.data&&e.data.go;if(g&&$(g+'Page'))navigate(g)})}catch(_){}
 
 // Tirar da previsão uma conta que não vai se repetir.
@@ -1290,6 +1290,18 @@ async function renderAdjust(){const box=$('adjustContent');if(!box)return;const 
   box.onchange=async e=>{const id=e.target.id;if(id==='bAuto'||id==='bSim'){if(id==='bAuto')PL.gastoAuto=e.target.checked;else PL.simMeta=e.target.checked;applyBud();drawBud();draw();adjustExtras(PL,D,calc,pur);await saveBud()}};
   box.onclick=async e=>{if(e.target.closest('#adSave')){const o={};F.forEach(([id])=>o[id]=val(id));const r=await client.from('family_plan').upsert({family_id:family,data:Object.assign(PL,o),updated_at:new Date().toISOString()},{onConflict:'family_id'});toast(r.error?'Não salvou: '+r.error.message:'Valores salvos.')}};
   }catch(e){box.innerHTML='<div class="panel empty-state">Não consegui montar o plano: '+esc(e.message||e)+'</div>'}}
+
+
+/* ===== v145: Planejamento em 3 abas (mês e parcelas / quanto dura o dinheiro / papéis e rotinas). Só mostra ou esconde quadros; nada é apagado. ===== */
+let planTab='mes';
+const PTAB_RULES=[['dura',/Seus números|De onde vem|Quanto tempo|Evolução do patrimônio|Leitura rápida|Simulador|Reserva de emergência/i],['papeis',/Imposto de renda|Comprovantes|Para conferir|Rotina de 10|Metas e sonhos|Viagem/i],['mes',/Parcelamentos|Assinaturas|Orçamento sugerido|Gastos que se repetem|Calend[aá]rio de caixa/i]];
+function ptabOf(p){const t=((p.querySelector('h3,summary')||p).textContent||'').trim();for(const [g,re] of PTAB_RULES)if(re.test(t))return g;return 'mes'}
+function applyPlanTabs(){try{const pg=$('planPage');if(!pg)return;pg.querySelectorAll('article.panel').forEach(p=>{if(p.closest('#evoWrap'))return;p.style.display=ptabOf(p)===planTab?'':'none'});const ev=$('evoWrap');if(ev)ev.style.display=planTab==='dura'?'':'none';
+  pg.querySelectorAll('#planTabs [data-ptab]').forEach(b=>{const on=b.dataset.ptab===planTab;b.classList.toggle('primary',on);b.classList.toggle('secondary',!on)});
+  // Elementos soltos do plano de ajuste (métricas) seguem a aba "quanto dura"
+  const adj=$('adjustContent');if(adj)adj.querySelectorAll('.metric-grid').forEach(g=>{if(!g.closest('article.panel'))g.style.display=planTab==='dura'?'':'none'})}catch(e){console.warn('ptabs',e)}}
+document.addEventListener('click',e=>{const b=e.target.closest('#planTabs [data-ptab]');if(!b)return;planTab=b.dataset.ptab;applyPlanTabs()});
+(()=>{const pg=document.getElementById('planPage');if(!pg)return;let q=false;new MutationObserver(()=>{if(q)return;q=true;requestAnimationFrame(()=>{q=false;applyPlanTabs()})}).observe(pg,{childList:true,subtree:true})})();
 
 /* ===== v100: meta mensal de gasto, sugestão de categorias pelo histórico, aviso de sincronização e compromissos dos próximos meses ===== */
 let metaGasto=5000,planGastoRef=0,metaLoaded=false,metaRampa={};
