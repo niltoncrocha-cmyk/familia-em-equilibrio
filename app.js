@@ -180,7 +180,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='147';
+const APP_VERSION='148';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1305,6 +1305,43 @@ async function renderAdjust(){const box=$('adjustContent');if(!box)return;const 
   const saveBud=async()=>{await client.from('family_plan').upsert({family_id:family,data:Object.assign(PL,{gastoAuto:!!PL.gastoAuto,simMeta:!!PL.simMeta,gasto:val('gasto'),faturas:val('faturas'),conta:val('conta')}),updated_at:new Date().toISOString()},{onConflict:'family_id'})};
   const drawBud=()=>{$('adBudget').innerHTML=budgetHtml(bud,PL)};
   drawBud();applyBud();
+  // ===== v148: Cenários de vida (renda de cada um com mês próprio, mudança de cidade, empresa) =====
+  const V=PL.vida=Object.assign({},PL.vida||{});V.n=Object.assign({v:3000,ini:''},V.n||{});V.g=Object.assign({v:3000,ini:''},V.g||{});V.c=Object.assign({mes:'',custo:0,dif:0},V.c||{});V.e=Object.assign({ret:0,ini:'',inv:0,invMes:''},V.e||{});
+  let lb=$('lifeBox');if(!lb){lb=document.createElement('article');lb.id='lifeBox';lb.className='panel'}
+  const ao=$('adjustOut');if(ao)ao.after(lb);else box.appendChild(lb);
+  const nv=x=>Number(String(x??'').replace(',','.'))||0;
+  const lifeForm=()=>{const inp=(id,v,ty,w)=>`<input id="${id}" type="${ty||'number'}" value="${esc(v??'')}" ${ty==='month'?'':'step="50" inputmode="decimal"'} style="width:${w||110}px;max-width:100%">`;
+    const row=(t,body)=>`<div style="padding:8px 0;border-bottom:1px solid var(--line,#0001)"><b>${t}</b><div style="display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:5px;font-size:13px;align-items:center">${body}</div></div>`;
+    return `<h3>🧭 Cenários de vida</h3><p class="tiny muted">Teste o que muda no prazo do dinheiro conforme cada um começa a trabalhar, se mudam de cidade ou se abrem uma empresa. Use o valor <b>líquido</b> (o que cai na conta). Deixe o mês em branco para não contar aquela renda. Tudo parte do seu plano de gastos e do patrimônio de hoje.</p>
+    ${row('Nilton (CLT / remoto)','<label>Líquido por mês '+inp('lv_nv',V.n.v)+'</label><label>Começa em '+inp('lv_ni',V.n.ini,'month',150)+'</label>')}
+    ${row('Graziela (CLT / remoto)','<label>Líquido por mês '+inp('lv_gv',V.g.v)+'</label><label>Começa em '+inp('lv_gi',V.g.ini,'month',150)+'</label>')}
+    ${row('Mudança de cidade (opcional)','<label>Mês da mudança '+inp('lv_cm',V.c.mes,'month',150)+'</label><label>Custo único da mudança '+inp('lv_cc',V.c.custo)+'</label><label>Gasto mensal muda em (use − se diminui) '+inp('lv_cd',V.c.dif)+'</label>')}
+    ${row('Empresa (opcional)','<label>Retirada líquida por mês '+inp('lv_er',V.e.ret)+'</label><label>Começa a retirar em '+inp('lv_ei',V.e.ini,'month',150)+'</label><label>Investimento inicial '+inp('lv_ev',V.e.inv)+'</label><label>Quando investe '+inp('lv_em',V.e.invMes,'month',150)+'</label>')}
+    <div id="lvOut"></div>`};
+  const simVida=(P,spend,inc,once)=>{const net=(Math.pow(1+P.cdi/100,1/12)-1)*(1-P.ir/100);let inv=inv0+P.aporte,conta=P.conta-P.faturas;if(conta<0){inv+=conta;conta=0}let at60=null;
+    for(let m=1;m<=600;m++){inv+=inv*net;const ri=Math.round(P.rendaInicio)||1,seg=(m>=ri&&m<ri+P.rendaMeses)?P.renda:0,cf=seg+inc(m)-Math.max(0,spend(m))-once(m);
+      if(cf>=0)conta+=cf;else{const need=-cf,fc=Math.min(conta,need);conta-=fc;inv-=need-fc}
+      if(m===60)at60=Math.max(0,conta+inv);if(conta+inv<=0){return{m,at60:m<=60?0:at60}}}
+    return{m:null,at60}};
+  const drawLifeOut=()=>{const c=calc(),P=c.P,{S}=scenData(P),base=S[0].fn,inf=m=>Math.pow(1+(P.infl||0)/100,(m-1)/12),mk=m=>monthAdd(month(),m-1),on=(ini,m)=>ini&&mk(m)>=ini;
+    const nI=m=>on(V.n.ini,m)?nv(V.n.v):0,gI=m=>on(V.g.ini,m)?nv(V.g.v):0,clt=m=>nI(m)+gI(m),emp=m=>on(V.e.ini,m)?nv(V.e.ret):0,none=()=>0,zero=()=>0;
+    const cidSp=m=>base(m)+(V.c.mes&&mk(m)>=V.c.mes?nv(V.c.dif)*inf(m):0),cidOnce=m=>(V.c.mes&&mk(m)===V.c.mes)?nv(V.c.custo):0,empOnce=m=>{const k=V.e.invMes||V.e.ini;return (k&&mk(m)===k)?nv(V.e.inv):0};
+    const hasCltI=!!((V.n.ini&&nv(V.n.v)>0)||(V.g.ini&&nv(V.g.v)>0)),hasCid=!!V.c.mes,hasEmp=!!(V.e.ini&&nv(V.e.ret)>0)||nv(V.e.inv)>0&&!!(V.e.invMes||V.e.ini);
+    const R=[{n:'Sem renda nova (só o seu plano)',r:simVida(P,base,zero,zero)}];
+    if(hasCltI)R.push({n:'Com as rendas de CLT informadas',r:simVida(P,base,clt,zero)});
+    if(hasCid)R.push({n:hasCltI?'CLT + mudança de cidade':'Só a mudança de cidade, sem renda nova',r:simVida(P,cidSp,hasCltI?clt:zero,cidOnce)});
+    if(hasEmp)R.push({n:'Só a empresa (sem CLT)',r:simVida(P,base,emp,empOnce)});
+    if(hasEmp&&hasCltI)R.push({n:'CLT + empresa',r:simVida(P,base,m=>clt(m)+emp(m),empOnce)});
+    if(hasEmp&&hasCid)R.push({n:'Tudo junto: '+(hasCltI?'CLT + ':'')+'mudança + empresa',r:simVida(P,cidSp,m=>(hasCltI?clt(m):0)+emp(m),m=>cidOnce(m)+empOnce(m))});
+    const dur=r=>r.m?yrs(r.m):'não acaba em 50 anos',b0=R[0].r.m;
+    const rend=c.rend0,gasto1=base(1),lastV=rampKeys.length?Number(RAMP[rampKeys[rampKeys.length-1]]):gasto1;
+    const out=$('lvOut');if(!out)return;
+    out.innerHTML=`<h3 style="margin-top:14px">Quanto dura em cada cenário</h3>`+R.map(x=>{const d=(x.r.m||601)-(b0||601);const dif=x!==R[0]?(!x.r.m?(b0?' · <b>sem fim</b>':''):(b0?` · ${d>=0?'+':''}${d} meses`:'')):'';return `<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line,#0001);font-size:13px"><span><b>${esc(x.n)}</b><br><small class="muted">patrimônio daqui a 5 anos: ${money(x.r.at60||0)}</small></span><span style="text-align:right"><b>${dur(x.r)}</b>${dif?'<br><small class="muted">'+dif.replace(/^ · /,'')+'</small>':''}</span></div>`}).join('')+
+    `<div style="margin-top:10px;font-size:13px"><b>Renda para o patrimônio parar de cair</b><br><span class="muted">O rendimento dos investimentos hoje é cerca de ${money(rend)} por mês (líquido). Para o patrimônio não diminuir, a renda nova precisa cobrir o gasto menos esse rendimento: cerca de <b>${money(Math.max(0,gasto1-rend))}</b> por mês com o gasto deste mês, e <b>${money(Math.max(0,lastV-rend))}</b> por mês quando o plano chegar a ${money(lastV)}. Cálculo sem inflação; na prática o valor sobe um pouco com o tempo.</span></div>
+    <p class="tiny muted" style="margin-top:8px">O seguro-desemprego continua entrando nos meses informados na aba. A renda nova é contada sem reajuste. Cada cenário é uma simulação, não uma previsão.</p>`};
+  lb.innerHTML=lifeForm();drawLifeOut();
+  let lvT=null;const lvSave=()=>{clearTimeout(lvT);lvT=setTimeout(async()=>{try{const q=await client.from('family_plan').select('data').eq('family_id',family).maybeSingle();const r=await client.from('family_plan').upsert({family_id:family,data:Object.assign({},q.data?.data||{},{vida:PL.vida}),updated_at:new Date().toISOString()},{onConflict:'family_id'});if(r.error)toast('Não salvou: '+r.error.message)}catch(_){}},900)};
+  lb.oninput=lb.onchange=e=>{const g=id=>$(id)?$(id).value:'';V.n.v=nv(g('lv_nv'));V.n.ini=g('lv_ni');V.g.v=nv(g('lv_gv'));V.g.ini=g('lv_gi');V.c.mes=g('lv_cm');V.c.custo=nv(g('lv_cc'));V.c.dif=nv(g('lv_cd'));V.e.ret=nv(g('lv_er'));V.e.ini=g('lv_ei');V.e.inv=nv(g('lv_ev'));V.e.invMes=g('lv_em');drawLifeOut();lvSave()};
   draw();adjustExtras(PL,D,calc,pur);window.scrollTo(0,sy);
   (async()=>{try{if(!PL.gastoAuto)return;const c=calc(),r=c.runway,cur=month();if(!r)return;const H=Array.isArray(PL.duracaoHist)?PL.duracaoHist.slice():[];if(!H.length)H.push({ym:'2026-12',m:40,g:14407,nota:'estimativa anterior'});const last=H[H.length-1];if(last.ym===cur&&Math.abs(last.m-r)<1)return;const e={ym:cur,m:r,g:Math.round(c.P.gasto),nota:planMode()?'seguindo o plano':'gasto real'};if(last.ym===cur)H[H.length-1]=e;else H.push(e);PL.duracaoHist=H.slice(-36);const q=await client.from('family_plan').select('data').eq('family_id',family).maybeSingle();await client.from('family_plan').upsert({family_id:family,data:Object.assign({},q.data?.data||{},{duracaoHist:PL.duracaoHist}),updated_at:new Date().toISOString()},{onConflict:'family_id'});draw()}catch(_){}})();box.oninput=e=>{const t=e.target;if(t.id&&t.id.startsWith('ad_')){draw();adjustExtras(PL,D,calc,pur)}};
   box.onchange=async e=>{const id=e.target.id;if(id==='bAuto'||id==='bSim'){if(id==='bAuto')PL.gastoAuto=e.target.checked;else PL.simMeta=e.target.checked;applyBud();drawBud();draw();adjustExtras(PL,D,calc,pur);await saveBud()}};
@@ -1314,7 +1351,7 @@ async function renderAdjust(){const box=$('adjustContent');if(!box)return;const 
 
 /* ===== v145: Planejamento em 3 abas (mês e parcelas / quanto dura o dinheiro / papéis e rotinas). Só mostra ou esconde quadros; nada é apagado. ===== */
 let planTab='mes';
-const PTAB_RULES=[['dura',/Seus números|De onde vem|Quanto tempo|Evolução do patrimônio|Leitura rápida|Simulador|Reserva de emergência/i],['papeis',/Imposto de renda|Comprovantes|Para conferir|Rotina de 10|Metas e sonhos|Viagem/i],['mes',/Parcelamentos|Assinaturas|Orçamento sugerido|Gastos que se repetem|Calend[aá]rio de caixa/i]];
+const PTAB_RULES=[['dura',/Cenários de vida|Seus números|De onde vem|Quanto tempo|Evolução do patrimônio|Leitura rápida|Simulador|Reserva de emergência/i],['papeis',/Imposto de renda|Comprovantes|Para conferir|Rotina de 10|Metas e sonhos|Viagem/i],['mes',/Parcelamentos|Assinaturas|Orçamento sugerido|Gastos que se repetem|Calend[aá]rio de caixa/i]];
 function ptabOf(p){const t=((p.querySelector('h3,summary')||p).textContent||'').trim();for(const [g,re] of PTAB_RULES)if(re.test(t))return g;return 'mes'}
 function applyPlanTabs(){try{const pg=$('planPage');if(!pg)return;pg.querySelectorAll('article.panel').forEach(p=>{if(p.closest('#evoWrap'))return;p.style.display=ptabOf(p)===planTab?'':'none'});const ev=$('evoWrap');if(ev)ev.style.display=planTab==='dura'?'':'none';
   pg.querySelectorAll('#planTabs [data-ptab]').forEach(b=>{const on=b.dataset.ptab===planTab;b.classList.toggle('primary',on);b.classList.toggle('secondary',!on)});
