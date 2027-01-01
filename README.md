@@ -1,4 +1,4 @@
-# Família em Equilíbrio — MVP inicial
+# Família em Equilíbrio
 
 Aplicativo PWA em português para gestão financeira familiar. Identidade visual verde escuro, branco e dourado.
 
@@ -14,7 +14,7 @@ Aplicativo PWA em português para gestão financeira familiar. Identidade visual
 - PWA instalável e cache básico da interface.
 
 ## Importante: estado desta versão
-Esta é a fundação funcional do MVP, não a solução completa prometida. O reconhecimento de notas por IA, integração Open Finance, convite seguro de integrantes, controle de faturas/parcelas e comandos por voz ainda precisam ser implementados. O botão de criar acesso cria um usuário no Supabase Auth, mas a associação de novos integrantes exige fluxo de convite seguro, que será construído na próxima etapa. Não compartilhe a chave `service_role` no navegador.
+O app já inclui: conexão bancária (Open Finance via Pluggy), leitura de notas fiscais por IA, controle de faturas e parcelas, investimentos e rendimento, preços e lista de compras, plano de ajuste, alertas e cópias de segurança semanais. Convites de integrantes ficam na aba Família. Não compartilhe a chave `service_role` no navegador.
 
 ## Configuração do Supabase
 1. Crie um projeto no Supabase.
