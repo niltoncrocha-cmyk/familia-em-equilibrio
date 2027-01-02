@@ -11,7 +11,7 @@ const money = n => HIDE?'R$ ••••':new Intl.NumberFormat('pt-BR',{style:'
 const today = () => new Date().toISOString().slice(0,10);
 const month = () => today().slice(0,7);
 const monthName = new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(new Date());
-let client=null, session=null, family=null, members=[], categories=[], accounts=[], transactions=[], budgets=[], connections=[], reviews=[], aliases=[], history=[], investments=[], cardBills=[];
+let client=null, session=null, family=null, members=[], categories=[], accounts=[], transactions=[], budgets=[], budgetsAll=[], connections=[], reviews=[], aliases=[], history=[], investments=[], cardBills=[];
 const fallbackCategories = [
  ['Moradia','expense','fixed'],['Alimentação','expense','variable'],['Supermercado','expense','variable'],['Restaurantes e delivery','expense','variable'],['Transporte e combustível','expense','variable'],['Saúde e farmácia','expense','variable'],['Educação','expense','fixed'],['Lazer','expense','variable'],['Vestuário','expense','variable'],['Assinaturas','expense','fixed'],['Contas da casa','expense','fixed'],['Impostos e taxas','expense','fixed'],['Outros gastos','expense','variable'],['Salário','income','income'],['Renda extra','income','income'],['Investimentos e rendimentos','income','income'],['Outras receitas','income','income']
 ];
@@ -37,13 +37,13 @@ async function loadAll(){if(!family){renderFamily();return}const [m,c,a,t,b,cn,r
  client.from('categories').select('*').or(`family_id.eq.${family},family_id.is.null`).order('name'),
  client.from('financial_accounts').select('*').eq('family_id',family).eq('active',true).order('name'),
  pageAll(()=>client.from('transactions').select('*,categories!transactions_category_id_fkey(name,kind),family_members!transactions_family_member_fkey(display_name),financial_accounts!transactions_account_id_fkey(name)').eq('family_id',family).gte('occurred_on',new Date(Date.now()-760*864e5).toISOString().slice(0,10)).order('occurred_on',{ascending:false}).order('id')),
- client.from('budgets').select('*,categories(name)').eq('family_id',family).eq('month',month()+'-01'),
+ client.from('budgets').select('*,categories(name)').eq('family_id',family),
  client.from('bank_connections').select('id,item_id,owner_name,institution,last_synced_at,item_status,sync_error,status_checked_at').eq('family_id',family).order('created_at'),
  client.from('bank_import_review').select('*').eq('family_id',family).eq('review_status','pending').order('transaction_date',{ascending:false}).limit(200),
  client.from('family_aliases').select('id,name').eq('family_id',family).order('name'),
  pageAll(()=>client.from('transactions').select('id,account_id,description,counterparty,amount,type,category_id,movement_kind,occurred_on,source,is_extraordinary,installment_number,installment_total,created_at').eq('family_id',family).lt('occurred_on',new Date(Date.now()-760*864e5).toISOString().slice(0,10)).order('occurred_on',{ascending:false}).order('id')),
  client.from('investments').select('*').eq('family_id',family).order('balance',{ascending:false})
- ]);for(const r of [m,c,a,t,b])if(r.error)throw r.error;members=m.data||[];categories=c.data||[];accounts=a.data||[];transactions=t.data||[];budgets=b.data||[];connections=cn.error?[]:(cn.data||[]);reviews=rv.error?[]:(rv.data||[]);aliases=al.error?[]:(al.data||[]);history=hs.error?[]:[...transactions,...(hs.data||[])];investments=iv.error?[]:(iv.data||[]);renderAll()}
+ ]);for(const r of [m,c,a,t,b])if(r.error)throw r.error;members=m.data||[];categories=c.data||[];accounts=a.data||[];transactions=t.data||[];budgetsAll=b.data||[];syncBudgets();connections=cn.error?[]:(cn.data||[]);reviews=rv.error?[]:(rv.data||[]);aliases=al.error?[]:(al.data||[]);history=hs.error?[]:[...transactions,...(hs.data||[])];investments=iv.error?[]:(iv.data||[]);renderAll()}
 function loadBills(){if(!client||!family)return;client.from('card_bills').select('*').eq('family_id',family).order('due_date',{ascending:false}).then(r=>{if(r.error)return;cardBills=r.data||[];renderInvestments();renderExtras();client.from('bank_import_review').select('external_transaction_id').eq('family_id',family).eq('bank_status','pending').limit(2000).then(p=>{if(p.error)return;pendIds=new Set((p.data||[]).map(x=>x.external_transaction_id));renderExtras()})})}
 let pendIds=new Set();let dismissed={};
 function loadDismissals(){if(!client||!family)return;client.from('recurring_dismissals').select('rkey,created_at').eq('family_id',family).then(r=>{if(r.error)return;dismissed=Object.fromEntries((r.data||[]).map(x=>[x.rkey,x.created_at]));renderExtras()})}
@@ -52,7 +52,7 @@ const PM={pix:'Pix',cartao_credito:'Cartão de crédito',cartao_debito:'Cartão 
 const KIND={normal:'Despesa ou receita normal',transfer:'Transferência entre contas da família',card_bill:'Pagamento de fatura do cartão',donation:'Doação / oferta (conta como despesa)',investment:'Aplicação / resgate de investimento'};
 const catName=t=>t.categories?.name||((t.movement_kind||'normal')==='donation'?'Doações e ofertas':'Sem categoria');
 // Entram em receitas, despesas, orçamento e vilões: movimentos normais e doações. Transferências entre contas da família e pagamentos de fatura ficam à parte.
-let viewMonth=null;const vmonth=()=>viewMonth||month();
+let viewMonth=null;const vmonth=()=>viewMonth||month();function syncBudgets(){budgets=budgetsAll.filter(x=>String(x.month).slice(0,7)===vmonth())}
 const isTripTx=t=>t.type==='expense'&&/^viagem 2026$/i.test(((typeof categories!=='undefined'&&categories.find(c=>c.id===t.category_id))||{}).name||'');
 function monthTx(){return transactions.filter(t=>String(t.occurred_on).slice(0,7)===vmonth()&&['normal','donation'].includes(t.movement_kind||'normal'))}
 function renderDashboard(){const ts=monthTx(),income=ts.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amount),0),expense=ts.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amount),0),variable=ts.filter(t=>t.type==='expense'&&t.cost_behavior!=='fixed').reduce((s,t)=>s+Number(t.amount),0);const other=transactions.filter(t=>String(t.occurred_on).slice(0,7)===vmonth()&&['transfer','card_bill','investment'].includes(t.movement_kind)),sumK=(k,ty)=>other.filter(t=>t.movement_kind===k&&(!ty||t.type===ty)).reduce((s,t)=>s+Number(t.amount),0),parts=[];if(other.some(t=>t.movement_kind==='transfer'))parts.push(`Transferências entre contas da família: saíram ${money(sumK('transfer','expense'))} e entraram ${money(sumK('transfer','income'))}`);if(sumK('card_bill','expense'))parts.push(`Faturas de cartão pagas: ${money(sumK('card_bill','expense'))}`);if(other.some(t=>t.movement_kind==='investment'))parts.push(`Investimentos: aplicados ${money(sumK('investment','expense'))} e resgatados ${money(sumK('investment','income'))}`);{const extra=ts.filter(t=>t.type==='expense'&&(t.is_extraordinary||isTripTx(t))).reduce((s,t)=>s+Number(t.amount),0),rec=expense-extra,tgt=income*.2,gap=tgt-(income-rec),el=$('goalGap'),xl=$('extraLine');
@@ -182,7 +182,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='152';
+const APP_VERSION='153';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -602,7 +602,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('#bulkExtra
 function renderMonthPicker(){const el=$('monthLabel');if(!el)return;const v=vmonth(),cur=month();
   el.innerHTML=`<button type="button" class="secondary compact" data-vm="-1" aria-label="Mês anterior">◀</button> <span data-vm="0" style="cursor:pointer;text-transform:capitalize;padding:0 6px">${esc(MONTH_FULL(v))}</span> <button type="button" class="secondary compact" data-vm="1" aria-label="Próximo mês"${v>=cur?' disabled':''}>▶</button>`}
 document.addEventListener('click',e=>{const b=e.target.closest('#monthLabel [data-vm]');if(!b||b.disabled)return;const d=Number(b.dataset.vm),cur=month();
-  let v=d===0?cur:shiftMonth(vmonth(),d);if(v>cur)v=cur;viewMonth=v===cur?null:v;renderMonthPicker();renderDashboard();renderBudgets();renderInsights()});
+  let v=d===0?cur:shiftMonth(vmonth(),d);if(v>cur)v=cur;viewMonth=v===cur?null:v;syncBudgets();renderMonthPicker();renderDashboard();renderBudgets();renderInsights()});
 
 // ===== Alertas, contas fixas, fluxo de caixa, resumo mensal e exportação =====
 const localToday=()=>new Date(Date.now()-4*3600e3).toISOString().slice(0,10); // horário de Manaus/Cuiabá (UTC-4)
