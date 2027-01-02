@@ -182,7 +182,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='150';
+const APP_VERSION='151';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -889,21 +889,28 @@ function billsCheckHtml(){const out=[];
   const skipSched=new Set();const byAcc={};for(const t of transactions)(byAcc[t.account_id]=byAcc[t.account_id]||[]).push(t);
   for(const acct of Object.values(byAcc)){for(const t of acct){if(t.movement_kind!=='transfer'||!(t.installment_total>1))continue;const n=t.installment_total;for(const u of acct)if(u.movement_kind==='transfer'&&!u.installment_total&&u.description===t.description&&Math.abs(Number(u.amount)-Number(t.amount)*n)<0.6)skipSched.add(u.id);skipSched.add(t.id)}}
   const today=localToday();
+  // Soma dos lançamentos de uma fatura. Com vínculo do banco (bill_id) é exata; sem vínculo, é aproximada pelas datas de fechamento.
+  const billSum=b=>{let s=0;
+    if(transactions.some(t=>t.bill_id&&t.bill_id===b.external_id)){
+      for(const t of transactions){if(t.bill_id!==b.external_id||t.movement_kind==='card_bill'||skipSched.has(t.id))continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount)}
+      return{s,exact:true}}
+    const prev=cardBills.filter(x=>x.account_id===b.account_id&&x.closing_date&&String(x.closing_date)<String(b.closing_date)).map(x=>String(x.closing_date).slice(0,10)).sort().pop();if(!prev)return null;const c1=String(b.closing_date).slice(0,10);
+    for(const t of transactions){if(t.account_id!==b.account_id||t.movement_kind==='card_bill'||skipSched.has(t.id)||(t.external_transaction_id&&pendIds.has(t.external_transaction_id)))continue;const d=String(t.occurred_on);if(d<prev||d>=c1)continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount)}
+    return{s,exact:false}};
   for(const b of cardBills){if(!b.closing_date||String(b.closing_date).slice(0,10)>=today)continue;
     // Fatura já paga: não há o que conferir antes do pagamento (a conferência serve para olhar a fatura antes de pagar).
     if(billPaid(b)||manualPaid(b))continue;
-    let s=0,n=0;
-    if(transactions.some(t=>t.bill_id&&t.bill_id===b.external_id)){
-      // Conferência exata: soma o que o banco diz pertencer a esta fatura.
-      for(const t of transactions){if(t.bill_id!==b.external_id||t.movement_kind==='card_bill'||skipSched.has(t.id))continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount);n++}
-    }else{
-      // Sem vínculo informado pelo banco: aproximação pelas datas de fechamento.
-      const prev=cardBills.filter(x=>x.account_id===b.account_id&&x.closing_date&&String(x.closing_date)<String(b.closing_date)).map(x=>String(x.closing_date).slice(0,10)).sort().pop();if(!prev)continue;const c1=String(b.closing_date).slice(0,10);
-      for(const t of transactions){if(t.account_id!==b.account_id||t.movement_kind==='card_bill'||skipSched.has(t.id)||(t.external_transaction_id&&pendIds.has(t.external_transaction_id)))continue;const d=String(t.occurred_on);if(d<prev||d>=c1)continue;s+=t.type==='income'?-Number(t.amount):Number(t.amount);n++}
-    }
-    const bank=Number(b.total_amount),diff=bank-s;if(Math.abs(diff)>=0.5)out.push({acc:accName(b.account_id),due:String(b.due_date).slice(0,10),bank,app:s,diff})}
+    const r=billSum(b);if(!r)continue;
+    let bank=Number(b.total_amount),app=r.s,tol=0.5,nota='';
+    if(!r.exact){
+      // Sem vínculo do banco, compras perto do fechamento caem na fatura vizinha. Somando a fatura anterior, esse deslocamento se compensa.
+      const pb=cardBills.filter(x=>x.account_id===b.account_id&&x.closing_date&&String(x.closing_date)<String(b.closing_date)).sort((x,y)=>String(y.closing_date).localeCompare(String(x.closing_date)))[0];
+      const pr=pb?billSum(pb):null;
+      if(pr&&!pr.exact){bank+=Number(pb.total_amount);app+=pr.s;tol=Math.max(50,0.03*bank);nota=' (fatura + anterior)'}
+      else tol=Math.max(50,0.03*bank)}
+    const diff=bank-app;if(Math.abs(diff)>=tol)out.push({acc:accName(b.account_id)+nota,due:String(b.due_date).slice(0,10),bank,app,diff})}
   if(!out.length)return '';out.sort((a,b)=>b.due.localeCompare(a.due));
-  return `<details class="panel" style="margin:10px 0"><summary><strong>Conferência das faturas</strong> <small class="muted">${out.length} fatura(s) ainda não paga(s) com diferença entre o banco e os lançamentos</small></summary>${out.slice(0,6).map(o=>`<div class="tx-row"><div><strong>${esc(o.acc)}</strong><small>vencimento ${formatDate(o.due)} · banco ${money(o.bank)} · app ${money(o.app)}</small></div><strong class="${o.diff>0?'negative':'positive'}">${o.diff>0?'faltam ':'sobram '}${money(Math.abs(o.diff))}</strong></div>`).join('')}<p class="tiny muted">Diferenças pequenas costumam ser IOF, juros ou estornos lançados em outra data.</p></details>`}
+  return `<details class="panel" style="margin:10px 0"><summary><strong>Conferência das faturas</strong> <small class="muted">${out.length} fatura(s) ainda não paga(s) com diferença entre o banco e os lançamentos</small></summary>${out.slice(0,6).map(o=>`<div class="tx-row"><div><strong>${esc(o.acc)}</strong><small>vencimento ${formatDate(o.due)} · banco ${money(o.bank)} · app ${money(o.app)}</small></div><strong class="${o.diff>0?'negative':'positive'}">${o.diff>0?'faltam ':'sobram '}${money(Math.abs(o.diff))}</strong></div>`).join('')}<p class="tiny muted">Quando o banco não informa quais compras pertencem à fatura, o app soma pela data e compara junto com a fatura anterior; só avisa se a diferença passar de 3%. Diferenças pequenas costumam ser IOF, juros ou estornos lançados em outra data.</p></details>`}
 // 5) Gasto fora do padrão (últimos 10 dias)
 function anomalies(){const L=[],since=addDays(localToday(),-10),by={};
   for(const t of history){if(t.type!=='expense'||!kindOk(t))continue;const k=simKey(t.description);if(k.length<5)continue;(by[k]=by[k]||[]).push(t)}
