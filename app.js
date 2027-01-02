@@ -182,7 +182,7 @@ $('syncBank').onclick=async()=>{const btn=$('syncBank');btn.disabled=true;btn.te
   $('syncResult').textContent=[`Última sincronização às ${when}: ${data.new_transactions} novos lançamentos para revisar; a Pluggy devolveu ${data.fetched_transactions} lançamentos em ${data.checked_accounts} contas.`,...(data.errors||[]).map(x=>'⚠ '+x),...(data.details||[]).map(x=>'• '+x)].join('\n');
   toast(`Sincronizado: ${data.new_transactions} novos lançamentos para revisar.`+(data.errors?.length?' Há avisos abaixo.':''))}catch(err){$('syncResult').textContent='⚠ '+err.message;toast(err.message)}finally{btn.textContent='Sincronizar agora';btn.disabled=!connections.length}};
 if(configured&&window.supabase){client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);client.auth.getSession().then(({data})=>{if(data.session){session=data.session;boot()}else showAuth()});client.auth.onAuthStateChange((_event,s)=>{if(s){session=s;boot()}else showAuth()})}else showAuth();
-const APP_VERSION='154';
+const APP_VERSION='155';
 if('serviceWorker'in navigator){const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}))}
@@ -1240,7 +1240,7 @@ async function renderBusiness(){const box=$('businessContent');if(!box)return;
   const inv0=investments.reduce((s,i)=>s+(Number(i.balance)||0),0);
   // v154: usa os números de hoje (contas, faturas abertas e gasto planejado do mês) em vez dos valores antigos gravados no Plano.
   {const bank=accounts.filter(x=>x.account_type==='bank_account');if(bank.length)Dp.conta=bank.reduce((q,x)=>q+(Number(x.balance)||0),0);
-   try{Dp.faturas=openBills().reduce((q,b)=>q+Number(b.total_amount),0)}catch(_){}
+   try{if(!cardBills.length){const cb=await client.from('card_bills').select('*').eq('family_id',family).order('due_date',{ascending:false});if(!cb.error&&cb.data)cardBills=cb.data}Dp.faturas=openBills().reduce((q,b)=>q+Number(b.total_amount),0)}catch(_){}
    const rp=(PL.metaRampa&&typeof PL.metaRampa==='object')?PL.metaRampa:{},cm=month();const pg=Number(rp[cm])>0?Number(rp[cm]):(Number(PL.metaGasto)||0);if(pg>0)Dp.gasto=pg}
   const N=PL.negocio=Object.assign({reservaMeses:24,tetoPct:20,ideias:null,mud:{}},PL.negocio||{});N.mud=Object.assign({frete:'',caucao:'',duplo:'',aluguelDif:'',vidaDif:'',escola:'',extra:''},N.mud||{});
   if(!N.ideias)N.ideias=[{nome:'Sorvete ou água de coco'},{nome:'Loja de roupas femininas'},{nome:'Franquia'}].map(x=>({...x,invest:'',giro:'',fixo:'',preco:'',cv:'',vendas:''}));
